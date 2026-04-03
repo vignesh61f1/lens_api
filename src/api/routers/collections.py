@@ -4,6 +4,7 @@ import glob
 
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
+from pydantic import BaseModel
 from qdrant_client.models import Filter, FieldCondition, MatchValue
 
 from src.collections_db import (
@@ -29,9 +30,21 @@ def _scan_images(directory: str) -> list:
 def _count_images(directory: str) -> int:
     return len(_scan_images(directory))
 
-def _get_thumbnail_url(cid: str, directory: str) -> str | None:
+def _get_thumbnail_url(collection: dict) -> str | None:
+    cid = collection["id"]
+    directory = collection["path"]
+    custom_thumb = collection.get("thumbnail_file")
+
     if not directory or not os.path.isdir(directory):
         return None
+    
+    # Priority 1: Custom thumbnail from DB
+    if custom_thumb:
+        thumb_path = os.path.join(directory, custom_thumb)
+        if os.path.isfile(thumb_path):
+            return f"/collections/{cid}/img/{custom_thumb}"
+
+    # Priority 2: Auto-select (first image)
     imgs = _scan_images(directory)
     if not imgs:
         return None
@@ -54,7 +67,7 @@ def api_create_collection(body: CollectionCreate):
 def api_list_collections():
     colls = list_collections()
     for c in colls:
-        c["thumbnail"] = _get_thumbnail_url(c["id"], c["path"])
+        c["thumbnail"] = _get_thumbnail_url(dict(c))
     return colls
 
 
@@ -63,8 +76,26 @@ def api_get_collection(cid: str):
     c = get_collection(cid)
     if not c:
         raise HTTPException(404, "Collection not found")
-    c["thumbnail"] = _get_thumbnail_url(cid, c["path"])
+    c["thumbnail"] = _get_thumbnail_url(c)
     return c
+
+
+class ThumbnailUpdate(BaseModel):
+    filename: str
+
+@router.patch("/collections/{cid}/thumbnail")
+def api_set_thumbnail(cid: str, body: ThumbnailUpdate):
+    c = get_collection(cid)
+    if not c:
+        raise HTTPException(404)
+    
+    # Verify image exists
+    path = os.path.join(c["path"], body.filename)
+    if not os.path.isfile(path):
+        raise HTTPException(400, "Image not found in collection")
+        
+    update_collection(cid, thumbnail_file=body.filename)
+    return {"ok": True, "thumbnail": f"/collections/{cid}/img/{body.filename}"}
 
 
 @router.delete("/collections/{cid}")

@@ -15,6 +15,7 @@ def _conn():
 
 def init_db():
     with _conn() as conn:
+        # Create table if not exists
         conn.execute("""
             CREATE TABLE IF NOT EXISTS collections (
                 id TEXT PRIMARY KEY,
@@ -22,9 +23,16 @@ def init_db():
                 path TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 processed INTEGER DEFAULT 0,
-                image_count INTEGER DEFAULT 0
+                image_count INTEGER DEFAULT 0,
+                thumbnail_file TEXT
             )
         """)
+        
+        # Self-healing: Check for missing columns in existing table (Migration)
+        try:
+            conn.execute("ALTER TABLE collections ADD COLUMN thumbnail_file TEXT")
+        except sqlite3.OperationalError:
+            pass  # Already exists
 
 
 def create_collection(name: str, path: str) -> dict:
