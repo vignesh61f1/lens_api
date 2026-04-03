@@ -18,11 +18,9 @@ from src.config import COLLECTIONS_DIR
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Initialization logic
     init_db()
     os.makedirs(COLLECTIONS_DIR, exist_ok=True)
     
-    # Initialize shared components and store in app state
     models = AIModels()
     db = VectorDB()
     app.state.models = models
@@ -35,13 +33,12 @@ async def lifespan(app: FastAPI):
     pass
 
 app = FastAPI(
-    title="Semantic Image Search API",
-    description="Refactored Modular API for Image Search and Management",
+    title="Lens - Image AI",
+    description="API for Image AI",
     version="1.0.0",
     lifespan=lifespan
 )
 
-# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -49,7 +46,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include modular routers
+# routes
 app.include_router(search.router)
 app.include_router(collections.router)
 app.include_router(processing.router)
