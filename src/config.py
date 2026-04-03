@@ -14,6 +14,7 @@ CAPTION_BATCH_SIZE = 4
 
 # Qdrant
 QDRANT_PATH = os.path.join(BASE_DIR, "data", "qdrant")
+COLLECTIONS_DIR = os.path.join(BASE_DIR, "data", "collections")
 QDRANT_COLLECTION = "image_index"
 QDRANT_HOST = os.getenv("QDRANT_HOST", None)
 QDRANT_PORT = int(os.getenv("QDRANT_PORT", "6333"))
