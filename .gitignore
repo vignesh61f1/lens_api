@@ -1,0 +1,19 @@
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Data directories
+data/
+*.db
+*.sqlite3
+
+# Virtual environments
+venv/
+env/
+ENV/
+.env
+
+# Editor/OS files
+.vscode/
+.idea/
+.DS_Store
