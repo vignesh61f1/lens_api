@@ -33,18 +33,6 @@ class AIModels:
         print(f"Models ready on {DEVICE.upper()}.")
 
     @torch.no_grad()
-    def get_image_embedding(self, image_path):
-        image = Image.open(image_path).convert("RGB")
-        inputs = self.siglip_processor(images=image, return_tensors="pt").to(
-            DEVICE, dtype=DTYPE
-        )
-        outputs = self.siglip_model.get_image_features(**inputs)
-        vector = outputs.pooler_output if hasattr(outputs, "pooler_output") else outputs
-        vector = vector.float()
-        vector = vector / vector.norm(p=2, dim=-1, keepdim=True)
-        return vector.cpu().numpy().flatten().tolist()
-
-    @torch.no_grad()
     def get_image_embeddings_batch(self, image_paths: list) -> list:
         images = []
         for p in image_paths:
