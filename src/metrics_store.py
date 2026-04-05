@@ -8,7 +8,7 @@ _lock = threading.Lock()
 _search_log: deque = deque(maxlen=500)
 _ingestion_log: deque = deque(maxlen=50)
 
-RELEVANCE_THRESHOLD = 1.8  # cross-modal SigLIP text→image; relevant results observed at 1.6–1.8
+RELEVANCE_THRESHOLD = 1.95  # matches max_distance filter — all returned results are within threshold
 
 
 def log_search(query: str, result_count: int, distances: list, latency_ms: float, filter_applied: bool):
