@@ -13,7 +13,7 @@ from src.models import AIModels
 from src.database import VectorDB
 from src.searcher import HybridSearcher
 from src.collections_db import init_db
-from src.api.routers import collections, processing, search
+from src.api.routers import collections, processing, search, analytics
 from src.config import COLLECTIONS_DIR
 
 @asynccontextmanager
@@ -50,6 +50,7 @@ app.add_middleware(
 app.include_router(search.router)
 app.include_router(collections.router)
 app.include_router(processing.router)
+app.include_router(analytics.router)
 
 @app.get("/", include_in_schema=False)
 def root():

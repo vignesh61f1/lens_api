@@ -1,5 +1,6 @@
 import os
 import glob
+import time
 import threading
 from PIL import Image
 from PIL.ExifTags import TAGS, GPSTAGS
@@ -7,6 +8,7 @@ from tqdm import tqdm
 from src.config import  BATCH_SIZE, CAPTION_BATCH_SIZE
 from src.models import AIModels
 from src.database import VectorDB
+from src import metrics_store
 
 
 def _parse_gps_coord(coord, ref):
@@ -172,12 +174,17 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
 
     # --- Opt 3: Async SigLIP prefetch ---
     # Pre-compute vectors for batch N+1 while Florence-2 processes batch N
-    prefetch_result = {"vectors": None, "paths": None}
+    prefetch_result = {"vectors": None, "paths": None, "siglip_ms": 0.0}
     prefetch_event = threading.Event()
+    _total_siglip_ms = 0.0
+    _total_florence_ms = 0.0
+    _ingest_start = time.perf_counter()
 
     def prefetch_siglip(paths):
+        _t = time.perf_counter()
         prefetch_result["vectors"] = models.get_image_embeddings_batch(paths)
         prefetch_result["paths"] = paths
+        prefetch_result["siglip_ms"] = (time.perf_counter() - _t) * 1000
         prefetch_event.set()
 
     # Kick off first batch immediately
@@ -190,6 +197,7 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
         # Wait for prefetched vectors for this batch
         prefetch_event.wait()
         vectors = prefetch_result["vectors"]
+        _total_siglip_ms += prefetch_result.get("siglip_ms", 0.0)
         prefetch_event.clear()
 
         # Kick off SigLIP for next batch immediately (async)
@@ -200,10 +208,12 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
             next_thread.start()
 
         # --- Opt 1: Florence-2 batched captioning ---
+        _florence_t = time.perf_counter()
         captions = []
         for k in range(0, len(batch_paths), CAPTION_BATCH_SIZE):
             sub_batch = batch_paths[k : k + CAPTION_BATCH_SIZE]
             captions.extend(models.generate_captions_batch(sub_batch))
+        _total_florence_ms += (time.perf_counter() - _florence_t) * 1000
 
         # Build records
         batch_data = []
@@ -287,9 +297,18 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
             done = min((batch_idx + 1) * BATCH_SIZE, len(image_paths))
             progress_callback(int(done / len(image_paths) * 100), f"Indexed {done}/{len(image_paths)} images")
 
+    _total_ms = (time.perf_counter() - _ingest_start) * 1000
+    metrics_store.log_ingestion(
+        collection_id=collection_id or "unknown",
+        total_images=len(image_paths),
+        siglip_ms=_total_siglip_ms,
+        florence_ms=_total_florence_ms,
+        total_ms=_total_ms,
+    )
     print("\n" + "=" * 50)
     print("INGESTION COMPLETE")
     print(f"Total Images Indexed: {len(image_paths)}")
+    print(f"SigLIP: {_total_siglip_ms:.0f}ms | Florence-2: {_total_florence_ms:.0f}ms | Total: {_total_ms:.0f}ms")
     print("=" * 50)
     return len(image_paths)
 
