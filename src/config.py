@@ -3,8 +3,8 @@ import os
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-DEVICE = "cuda"
-DTYPE = torch.bfloat16
+DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+DTYPE = torch.bfloat16 if DEVICE == "cuda" else torch.float32
 
 SIGLIP_MODEL_ID = "google/siglip-base-patch16-224"
 NARRATIVE_MODEL_ID = "microsoft/Florence-2-large"

@@ -28,11 +28,17 @@ def init_db():
             )
         """)
         
-        # Self-healing: Check for missing columns in existing table (Migration)
-        try:
-            conn.execute("ALTER TABLE collections ADD COLUMN thumbnail_file TEXT")
-        except sqlite3.OperationalError:
-            pass  # Already exists
+        # Self-healing migrations
+        for col_sql in [
+            "ALTER TABLE collections ADD COLUMN thumbnail_file TEXT",
+            "ALTER TABLE collections ADD COLUMN progress_status TEXT DEFAULT 'idle'",
+            "ALTER TABLE collections ADD COLUMN progress_current INTEGER DEFAULT 0",
+            "ALTER TABLE collections ADD COLUMN progress_total INTEGER DEFAULT 0",
+        ]:
+            try:
+                conn.execute(col_sql)
+            except sqlite3.OperationalError:
+                pass  # Already exists
 
 
 def create_collection(name: str, path: str) -> dict:
@@ -68,3 +74,25 @@ def update_collection(cid: str, **kwargs):
 def delete_collection(cid: str):
     with _conn() as conn:
         conn.execute("DELETE FROM collections WHERE id = ?", (cid,))
+
+
+def update_progress(cid: str, status: str, current: int = 0, total: int = 0):
+    with _conn() as conn:
+        conn.execute(
+            "UPDATE collections SET progress_status=?, progress_current=?, progress_total=? WHERE id=?",
+            (status, current, total, cid),
+        )
+
+
+def get_progress_from_db(cid: str) -> dict:
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT progress_status, progress_current, progress_total FROM collections WHERE id=?", (cid,)
+        ).fetchone()
+    if not row:
+        return {"status": "idle", "percent": 0, "message": ""}
+    status = row["progress_status"] or "idle"
+    current = row["progress_current"] or 0
+    total = row["progress_total"] or 0
+    percent = int(current / total * 100) if total > 0 else (100 if status == "done" else 0)
+    return {"status": status, "percent": percent, "message": f"{current}/{total} images" if total > 0 else ""}

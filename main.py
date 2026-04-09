@@ -1,5 +1,6 @@
 import os
 import sys
+import json
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -39,10 +40,14 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+_raw_origins = os.getenv("ALLOWED_ORIGINS", '["http://localhost:5173","http://localhost:3000"]')
+_allowed_origins = json.loads(_raw_origins)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
+    allow_origins=_allowed_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["*"],
 )
 
