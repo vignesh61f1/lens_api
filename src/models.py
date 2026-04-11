@@ -32,14 +32,25 @@ class AIModels:
 
         print(f"Models ready on {DEVICE.upper()}.")
 
-    @torch.no_grad()
-    def get_image_embeddings_batch(self, image_paths: list) -> list:
+    @staticmethod
+    def load_images(image_paths: list, max_size: int = 768) -> list:
         images = []
         for p in image_paths:
             img = Image.open(p).convert("RGB")
-            if max(img.size) > 512:
-                img.thumbnail((512, 512), Image.LANCZOS)
+            if max(img.size) > max_size:
+                img.thumbnail((max_size, max_size), Image.LANCZOS)
             images.append(img)
+        return images
+
+    @torch.no_grad()
+    def get_image_embeddings_batch(self, image_paths: list = None, images: list = None) -> list:
+        if images is None:
+            images = self.load_images(image_paths, max_size=512)
+        else:
+            images = [img.copy() for img in images]
+            for img in images:
+                if max(img.size) > 512:
+                    img.thumbnail((512, 512), Image.LANCZOS)
 
         inputs = self.siglip_processor(images=images, return_tensors="pt").to(
             DEVICE, dtype=DTYPE
@@ -96,21 +107,18 @@ class AIModels:
         return results
 
     @torch.no_grad()
-    def generate_captions_batch(self, image_paths: list) -> list:
-        """Generate captions for multiple images. Returns list of caption strings."""
+    def generate_captions_batch(self, image_paths: list = None, images: list = None) -> list:
         try:
-            images = []
-            for p in image_paths:
-                img = Image.open(p)
-                img.thumbnail((768, 768))
-                images.append(img.convert("RGB"))
+            if images is None:
+                images = self.load_images(image_paths, max_size=768)
 
             captions = self._run_florence_task("<MORE_DETAILED_CAPTION>", images, 77)
             return captions
 
         except Exception as e:
             print(f"Florence-2 caption batch failed: {e}")
-            return ["A photo." for _ in image_paths]
+            count = len(images) if images else len(image_paths)
+            return ["A photo." for _ in range(count)]
 
     @torch.no_grad()
     def generate_caption(self, image_path):

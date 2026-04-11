@@ -35,8 +35,8 @@ class VectorDB:
 
     def _migrate_indexes(self):
         _KEYWORD_INDEXES = ["orientation", "flash", "format"]
-        _TEXT_INDEXES = ["camera", "lens", "caption_keywords"]
-        _INTEGER_INDEXES = ["year"]
+        _TEXT_INDEXES = ["camera", "lens", "caption_keywords", "scene_tags", "filename"]
+        _INTEGER_INDEXES = ["year", "month", "day", "date_int"]
         _FLOAT_INDEXES = ["iso_num", "aperture_num", "shutter_num", "focal_length_num"]
 
         for field in _KEYWORD_INDEXES:

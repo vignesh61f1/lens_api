@@ -13,24 +13,21 @@ router = APIRouter(tags=["Search"])
 @router.get("/search")
 def search(
     q: str = Query(..., min_length=1),
-    limit: int = Query(default=20, ge=1, le=100),
-    max_distance: float = Query(default=1.95, ge=0.0, le=2.0),
+    limit: int = Query(default=50, ge=1, le=200),
     searcher: HybridSearcher = Depends(get_searcher),
 ):
     t0 = time.perf_counter()
     results, filter_applied = searcher.search(q, limit=limit)
     latency_ms = (time.perf_counter() - t0) * 1000
-    filtered = [r for r in results if r["_distance"] <= max_distance]
-    metrics_store.log_search(q, len(filtered), [r["_distance"] for r in filtered], latency_ms, filter_applied)
-    return {"query": q, "filter_applied": filter_applied, "count": len(filtered), "results": filtered}
+    metrics_store.log_search(q, len(results), [r["_distance"] for r in results], latency_ms, filter_applied)
+    return {"query": q, "filter_applied": filter_applied, "count": len(results), "results": results}
 
 
 @router.get("/collections/{cid}/search")
 def api_collection_search(
     cid: str,
     q: str = Query(..., min_length=1),
-    limit: int = Query(default=20, ge=1, le=100),
-    max_distance: float = Query(default=1.95, ge=0.0, le=2.0),
+    limit: int = Query(default=50, ge=1, le=200),
     searcher: HybridSearcher = Depends(get_searcher),
 ):
     c = get_collection(cid)
@@ -41,14 +38,13 @@ def api_collection_search(
 
     t0 = time.perf_counter()
     results, filter_applied = searcher.search(q, limit=limit, collection_id=cid)
-    filtered = [r for r in results if r["_distance"] <= max_distance]
     latency_ms = (time.perf_counter() - t0) * 1000
-    
-    metrics_store.log_search(q, len(filtered), [r["_distance"] for r in filtered], latency_ms, bool(filter_applied))
+
+    metrics_store.log_search(q, len(results), [r["_distance"] for r in results], latency_ms, bool(filter_applied))
 
     return {
         "query": q,
         "filter_applied": filter_applied,
-        "count": len(filtered),
-        "results": filtered,
+        "count": len(results),
+        "results": results,
     }

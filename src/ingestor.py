@@ -2,6 +2,7 @@ import os
 import glob
 import time
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from PIL.ExifTags import TAGS, GPSTAGS
 from tqdm import tqdm
@@ -9,7 +10,6 @@ from src.config import BATCH_SIZE, CAPTION_BATCH_SIZE
 from src.models import AIModels
 from src.database import VectorDB
 from src import metrics_store
-
 
 import hashlib
 import re
@@ -179,10 +179,51 @@ def _extract_caption_keywords(caption: str) -> str:
     tokens = re.split(r"[\s\W]+", caption.lower())
     valid = []
     for t in tokens:
-        if len(t) >= 4 and t not in STOP_WORDS:
+        if len(t) >= 2 and t not in STOP_WORDS:
             if t not in valid:
                 valid.append(t)
     return " ".join(valid)
+
+
+SCENE_RULES = {
+    "birthday": ["cake", "candle", "balloon", "birthday", "celebrate"],
+    "wedding": ["dress", "bouquet", "bride", "groom", "wedding", "ceremony", "veil", "ring"],
+    "graduation": ["graduation", "cap", "gown", "diploma", "graduate"],
+    "food": ["plate", "dish", "meal", "food", "restaurant", "kitchen", "cooking", "eating", "dining", "pizza", "burger", "sushi", "coffee", "drink", "breakfast", "lunch", "dinner"],
+    "outdoor": ["tree", "sky", "grass", "mountain", "beach", "lake", "river", "ocean", "forest", "park", "garden", "trail", "hiking", "hill", "valley", "cliff", "meadow", "field"],
+    "indoor": ["room", "furniture", "table", "chair", "sofa", "bed", "window", "ceiling", "floor", "wall", "desk", "shelf", "lamp", "couch", "interior"],
+    "celebration": ["cake", "balloon", "gift", "party", "decoration", "celebrate", "confetti", "festive", "cheers"],
+    "sports": ["ball", "court", "field", "player", "game", "stadium", "sport", "running", "swimming", "tennis", "soccer", "football", "basketball", "cricket", "gym", "fitness", "yoga"],
+    "pet": ["dog", "cat", "puppy", "kitten", "bird", "pet", "parrot", "fish", "hamster", "rabbit"],
+    "travel": ["suitcase", "airport", "hotel", "tourist", "landmark", "temple", "monument", "statue", "passport", "luggage", "train", "bus", "flight", "backpack", "map"],
+    "night": ["night", "dark", "lights", "moon", "stars", "neon", "evening", "dusk", "illuminated", "glow", "fireworks"],
+    "selfie": ["selfie", "mirror", "front camera", "self portrait"],
+    "group": ["group", "crowd", "people", "friends", "family", "together", "gathering", "team", "couple"],
+    "portrait": ["person", "man", "woman", "face", "smile", "posing", "standing", "boy", "girl", "child", "baby", "kid"],
+    "vehicle": ["car", "truck", "bus", "motorcycle", "bicycle", "vehicle", "driving", "bike", "scooter", "boat", "ship", "train", "airplane"],
+    "water": ["water", "ocean", "sea", "lake", "river", "pool", "waterfall", "wave", "beach", "shore", "coast", "pond", "stream"],
+    "flower": ["flower", "petal", "bloom", "bouquet", "garden", "floral", "rose", "tulip", "sunflower", "lily", "daisy"],
+    "architecture": ["building", "tower", "bridge", "church", "castle", "structure", "skyscraper", "mosque", "cathedral", "palace", "dome", "arch", "facade", "column"],
+    "sunset": ["sunset", "sunrise", "dawn", "dusk", "golden hour", "twilight", "horizon"],
+    "rain": ["rain", "rainy", "umbrella", "wet", "puddle", "storm", "cloudy", "overcast"],
+    "snow": ["snow", "snowy", "winter", "ice", "frost", "frozen", "cold", "snowfall", "skiing"],
+    "street": ["street", "road", "sidewalk", "alley", "crosswalk", "traffic", "pedestrian", "urban", "city", "downtown"],
+    "music": ["guitar", "piano", "music", "concert", "singing", "band", "instrument", "drums", "microphone", "stage"],
+    "shopping": ["shop", "store", "mall", "market", "shopping", "merchandise", "display", "retail"],
+    "work": ["office", "desk", "computer", "laptop", "meeting", "workspace", "monitor", "keyboard"],
+    "camping": ["tent", "campfire", "camping", "bonfire", "outdoor", "wilderness", "marshmallow"],
+    "art": ["painting", "drawing", "sculpture", "mural", "gallery", "museum", "artwork", "canvas", "graffiti"],
+}
+
+
+def _extract_scene_tags(caption: str) -> str:
+    caption_lower = caption.lower()
+    words = set(re.split(r"[\s\W]+", caption_lower))
+    tags = []
+    for scene, keywords in SCENE_RULES.items():
+        if any(kw in words or kw in caption_lower for kw in keywords):
+            tags.append(scene)
+    return " ".join(tags)
 
 
 def _parse_gps_coord(coord, ref):
@@ -356,20 +397,25 @@ def run_ingestion(
         f"Found {len(image_paths)} images | {total_batches} SigLIP batches (size {BATCH_SIZE}), caption sub-batches of {CAPTION_BATCH_SIZE}"
     )
 
-    # --- Opt 3: Async SigLIP prefetch ---
-    # Pre-compute vectors for batch N+1 while Florence-2 processes batch N
+    # --- Opt 3: Async SigLIP prefetch with shared image loading ---
     prefetch_result = {"vectors": None, "paths": None, "siglip_ms": 0.0}
     prefetch_event = threading.Event()
     _total_siglip_ms = 0.0
     _total_florence_ms = 0.0
     _ingest_start = time.perf_counter()
+    meta_executor = ThreadPoolExecutor(max_workers=4)
 
     def prefetch_siglip(paths):
         _t = time.perf_counter()
-        prefetch_result["vectors"] = models.get_image_embeddings_batch(paths)
+        prefetch_result["vectors"] = models.get_image_embeddings_batch(image_paths=paths)
         prefetch_result["paths"] = paths
         prefetch_result["siglip_ms"] = (time.perf_counter() - _t) * 1000
         prefetch_event.set()
+
+    def _extract_meta_and_hashes(path):
+        meta = extract_metadata(path)
+        abs_path = os.path.abspath(path)
+        return meta, _compute_md5(abs_path), _compute_phash(abs_path)
 
     # Kick off first batch immediately
     prefetch_thread = threading.Thread(
@@ -392,22 +438,27 @@ def run_ingestion(
             )
             next_thread.start()
 
+        # Submit metadata+hash extraction in parallel (CPU/IO work)
+        meta_futures = [meta_executor.submit(_extract_meta_and_hashes, p) for p in batch_paths]
+
+        # Load images once for Florence-2 captioning
+        batch_images = AIModels.load_images(batch_paths, max_size=768)
+
         # --- Opt 1: Florence-2 batched captioning ---
         _florence_t = time.perf_counter()
-        captions = []  # list of caption strings
-        for k in range(0, len(batch_paths), CAPTION_BATCH_SIZE):
-            sub_batch = batch_paths[k : k + CAPTION_BATCH_SIZE]
-            captions.extend(models.generate_captions_batch(sub_batch))
+        captions = []
+        for k in range(0, len(batch_images), CAPTION_BATCH_SIZE):
+            sub_images = batch_images[k : k + CAPTION_BATCH_SIZE]
+            captions.extend(models.generate_captions_batch(images=sub_images))
         _total_florence_ms += (time.perf_counter() - _florence_t) * 1000
 
-        # Build records
+        # Build records — collect pre-computed metadata from futures
         batch_data = []
         for j, path in enumerate(batch_paths):
             try:
-                meta = extract_metadata(path)
+                meta, file_md5, file_phash = meta_futures[j].result()
                 filename = os.path.basename(path)
 
-                # Numeric fields for Qdrant range filters
                 iso_num = None
                 try:
                     iso_num = int(meta["iso"])
@@ -438,15 +489,22 @@ def run_ingestion(
                     pass
 
                 year = None
+                month = None
+                day = None
+                date_int = None
                 try:
                     year = int(meta["timestamp"][:4])
-                except (ValueError, TypeError):
+                    month = int(meta["timestamp"][5:7])
+                    day = int(meta["timestamp"][8:10])
+                    date_int = year * 10000 + month * 100 + day
+                except (ValueError, TypeError, IndexError):
                     pass
 
                 caption = captions[j]
+                scene_tags = _extract_scene_tags(caption)
                 caption_keywords = _extract_caption_keywords(caption)
-                file_md5 = _compute_md5(os.path.abspath(path))
-                file_phash = _compute_phash(os.path.abspath(path))
+                if scene_tags:
+                    caption_keywords = f"{caption_keywords} {scene_tags}".strip()
 
                 record_id = f"{collection_id}/{filename}" if collection_id else filename
                 batch_data.append(
@@ -495,6 +553,10 @@ def run_ingestion(
                         if meta["orientation"] != "Unknown"
                         else None,
                         "year": year,
+                        "month": month,
+                        "day": day,
+                        "date_int": date_int,
+                        "scene_tags": scene_tags if scene_tags else None,
                     }
                 )
             except Exception as e:
@@ -513,6 +575,7 @@ def run_ingestion(
                 f"Indexed {done}/{len(image_paths)} images",
             )
 
+    meta_executor.shutdown(wait=False)
     _total_ms = (time.perf_counter() - _ingest_start) * 1000
     metrics_store.log_ingestion(
         collection_id=collection_id or "unknown",
