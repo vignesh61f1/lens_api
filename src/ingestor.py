@@ -5,10 +5,184 @@ import threading
 from PIL import Image
 from PIL.ExifTags import TAGS, GPSTAGS
 from tqdm import tqdm
-from src.config import  BATCH_SIZE, CAPTION_BATCH_SIZE
+from src.config import BATCH_SIZE, CAPTION_BATCH_SIZE
 from src.models import AIModels
 from src.database import VectorDB
 from src import metrics_store
+
+
+import hashlib
+import re
+
+try:
+    import imagehash
+except ImportError:
+    imagehash = None
+
+STOP_WORDS = {
+    "a",
+    "an",
+    "the",
+    "and",
+    "or",
+    "but",
+    "if",
+    "then",
+    "of",
+    "in",
+    "on",
+    "at",
+    "to",
+    "for",
+    "with",
+    "about",
+    "against",
+    "between",
+    "into",
+    "through",
+    "during",
+    "before",
+    "after",
+    "above",
+    "below",
+    "to",
+    "from",
+    "up",
+    "down",
+    "in",
+    "out",
+    "on",
+    "off",
+    "over",
+    "under",
+    "again",
+    "further",
+    "then",
+    "once",
+    "here",
+    "there",
+    "when",
+    "where",
+    "why",
+    "how",
+    "all",
+    "any",
+    "both",
+    "each",
+    "few",
+    "more",
+    "most",
+    "other",
+    "some",
+    "such",
+    "no",
+    "nor",
+    "not",
+    "only",
+    "own",
+    "same",
+    "so",
+    "than",
+    "too",
+    "very",
+    "s",
+    "t",
+    "can",
+    "will",
+    "just",
+    "don",
+    "should",
+    "now",
+    "photo",
+    "image",
+    "find",
+    "search",
+    "show",
+    "taken",
+    "captured",
+    "shot",
+    "picture",
+    "is",
+    "are",
+    "was",
+    "were",
+    "be",
+    "been",
+    "being",
+    "have",
+    "has",
+    "had",
+    "do",
+    "does",
+    "did",
+    "this",
+    "that",
+    "these",
+    "those",
+    "i",
+    "me",
+    "my",
+    "myself",
+    "we",
+    "our",
+    "ours",
+    "ourselves",
+    "you",
+    "your",
+    "yours",
+    "yourself",
+    "yourselves",
+    "he",
+    "him",
+    "his",
+    "she",
+    "her",
+    "hers",
+    "it",
+    "its",
+    "they",
+    "them",
+    "their",
+}
+
+
+def _compute_md5(path: str) -> str:
+    md5 = hashlib.md5()
+    try:
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                md5.update(chunk)
+    except Exception:
+        pass
+    return md5.hexdigest()
+
+
+def _compute_phash(path: str) -> str:
+    if not imagehash:
+        return None
+    try:
+        return str(imagehash.phash(Image.open(path)))
+    except Exception:
+        return None
+
+
+def _phash_hamming(a: str, b: str) -> int:
+    try:
+        int_a = int(a, 16)
+        int_b = int(b, 16)
+        return bin(int_a ^ int_b).count("1")
+    except (TypeError, ValueError):
+        return 999
+
+
+def _extract_caption_keywords(caption: str) -> str:
+    tokens = re.split(r"[\s\W]+", caption.lower())
+    valid = []
+    for t in tokens:
+        if len(t) >= 4 and t not in STOP_WORDS:
+            if t not in valid:
+                valid.append(t)
+    return " ".join(valid)
 
 
 def _parse_gps_coord(coord, ref):
@@ -139,7 +313,14 @@ def extract_metadata(image_path):
 
 
 # main functioning loop
-def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, progress_callback=None, skip_filenames=None):
+def run_ingestion(
+    image_dir=None,
+    collection_id=None,
+    db=None,
+    models=None,
+    progress_callback=None,
+    skip_filenames=None,
+):
     if not image_dir:
         raise ValueError("image_dir must be provided")
     print(f"Starting Ingestion Pipeline...")
@@ -158,7 +339,9 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
     image_paths = list(set(image_paths))
 
     if skip_filenames:
-        image_paths = [p for p in image_paths if os.path.basename(p) not in skip_filenames]
+        image_paths = [
+            p for p in image_paths if os.path.basename(p) not in skip_filenames
+        ]
 
     if not image_paths:
         print(f"No new images to index in {image_dir}")
@@ -166,11 +349,12 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
 
     # Split into SigLIP batches (large) then caption sub-batches (small)
     siglip_batches = [
-        image_paths[i : i + BATCH_SIZE]
-        for i in range(0, len(image_paths), BATCH_SIZE)
+        image_paths[i : i + BATCH_SIZE] for i in range(0, len(image_paths), BATCH_SIZE)
     ]
     total_batches = len(siglip_batches)
-    print(f"Found {len(image_paths)} images | {total_batches} SigLIP batches (size {BATCH_SIZE}), caption sub-batches of {CAPTION_BATCH_SIZE}")
+    print(
+        f"Found {len(image_paths)} images | {total_batches} SigLIP batches (size {BATCH_SIZE}), caption sub-batches of {CAPTION_BATCH_SIZE}"
+    )
 
     # --- Opt 3: Async SigLIP prefetch ---
     # Pre-compute vectors for batch N+1 while Florence-2 processes batch N
@@ -188,12 +372,13 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
         prefetch_event.set()
 
     # Kick off first batch immediately
-    prefetch_thread = threading.Thread(target=prefetch_siglip, args=(siglip_batches[0],))
+    prefetch_thread = threading.Thread(
+        target=prefetch_siglip, args=(siglip_batches[0],)
+    )
     prefetch_thread.start()
 
     # 3. Process and Insert
     for batch_idx, batch_paths in enumerate(tqdm(siglip_batches, desc="Batches")):
-
         # Wait for prefetched vectors for this batch
         prefetch_event.wait()
         vectors = prefetch_result["vectors"]
@@ -209,7 +394,7 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
 
         # --- Opt 1: Florence-2 batched captioning ---
         _florence_t = time.perf_counter()
-        captions = []
+        captions = []  # list of caption strings
         for k in range(0, len(batch_paths), CAPTION_BATCH_SIZE):
             sub_batch = batch_paths[k : k + CAPTION_BATCH_SIZE]
             captions.extend(models.generate_captions_batch(sub_batch))
@@ -258,32 +443,60 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
                 except (ValueError, TypeError):
                     pass
 
+                caption = captions[j]
+                caption_keywords = _extract_caption_keywords(caption)
+                file_md5 = _compute_md5(os.path.abspath(path))
+                file_phash = _compute_phash(os.path.abspath(path))
+
                 record_id = f"{collection_id}/{filename}" if collection_id else filename
-                batch_data.append({
-                    "id": record_id,
-                    "filename": filename,
-                    "filepath": os.path.abspath(path),
-                    "collection_id": collection_id,
-                    "vector": vectors[j],
-                    "caption": captions[j],
-                    "timestamp": meta["timestamp"],
-                    "camera": meta["camera"],
-                    "location": meta["location"],
-                    "resolution": meta["resolution"],
-                    "format": meta["format"],
-                    "lens": meta["lens"],
-                    "iso": meta["iso"],
-                    "iso_num": iso_num,
-                    "aperture": meta["aperture"],
-                    "aperture_num": aperture_num,
-                    "shutter_speed": meta["shutter_speed"],
-                    "shutter_num": shutter_num,
-                    "focal_length": meta["focal_length"],
-                    "focal_length_num": focal_num,
-                    "flash": meta["flash"],
-                    "orientation": meta["orientation"],
-                    "year": year,
-                })
+                batch_data.append(
+                    {
+                        "id": record_id,
+                        "filename": filename,
+                        "filepath": os.path.abspath(path),
+                        "collection_id": collection_id,
+                        "vector": vectors[j],
+                        "caption": caption,
+                        "caption_keywords": caption_keywords,
+                        "md5": file_md5,
+                        "phash": file_phash,
+                        "timestamp": meta["timestamp"]
+                        if meta["timestamp"] != "Unknown"
+                        else None,
+                        "camera": meta["camera"]
+                        if meta["camera"] != "Unknown"
+                        else None,
+                        "location": meta["location"]
+                        if meta["location"] != "Unknown"
+                        else None,
+                        "resolution": meta["resolution"]
+                        if meta["resolution"] != "Unknown"
+                        else None,
+                        "format": meta["format"]
+                        if meta["format"] != "Unknown"
+                        else None,
+                        "lens": meta["lens"] if meta["lens"] != "Unknown" else None,
+                        "iso": meta["iso"] if meta["iso"] != "Unknown" else None,
+                        "iso_num": iso_num,
+                        "aperture": meta["aperture"]
+                        if meta["aperture"] != "Unknown"
+                        else None,
+                        "aperture_num": aperture_num,
+                        "shutter_speed": meta["shutter_speed"]
+                        if meta["shutter_speed"] != "Unknown"
+                        else None,
+                        "shutter_num": shutter_num,
+                        "focal_length": meta["focal_length"]
+                        if meta["focal_length"] != "Unknown"
+                        else None,
+                        "focal_length_num": focal_num,
+                        "flash": meta["flash"] if meta["flash"] != "Unknown" else None,
+                        "orientation": meta["orientation"]
+                        if meta["orientation"] != "Unknown"
+                        else None,
+                        "year": year,
+                    }
+                )
             except Exception as e:
                 print(f"\n[ERROR] Failed to process {path}: {e}")
 
@@ -295,7 +508,10 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
 
         if progress_callback:
             done = min((batch_idx + 1) * BATCH_SIZE, len(image_paths))
-            progress_callback(int(done / len(image_paths) * 100), f"Indexed {done}/{len(image_paths)} images")
+            progress_callback(
+                int(done / len(image_paths) * 100),
+                f"Indexed {done}/{len(image_paths)} images",
+            )
 
     _total_ms = (time.perf_counter() - _ingest_start) * 1000
     metrics_store.log_ingestion(
@@ -308,7 +524,9 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
     print("\n" + "=" * 50)
     print("INGESTION COMPLETE")
     print(f"Total Images Indexed: {len(image_paths)}")
-    print(f"SigLIP: {_total_siglip_ms:.0f}ms | Florence-2: {_total_florence_ms:.0f}ms | Total: {_total_ms:.0f}ms")
+    print(
+        f"SigLIP: {_total_siglip_ms:.0f}ms | Florence-2: {_total_florence_ms:.0f}ms | Total: {_total_ms:.0f}ms"
+    )
     print("=" * 50)
     return len(image_paths)
 

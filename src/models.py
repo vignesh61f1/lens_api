@@ -40,10 +40,14 @@ class AIModels:
             if max(img.size) > 512:
                 img.thumbnail((512, 512), Image.LANCZOS)
             images.append(img)
-            
-        inputs = self.siglip_processor(images=images, return_tensors="pt").to(DEVICE, dtype=DTYPE)
+
+        inputs = self.siglip_processor(images=images, return_tensors="pt").to(
+            DEVICE, dtype=DTYPE
+        )
         outputs = self.siglip_model.get_image_features(**inputs)
-        vectors = outputs.pooler_output if hasattr(outputs, "pooler_output") else outputs
+        vectors = (
+            outputs.pooler_output if hasattr(outputs, "pooler_output") else outputs
+        )
         vectors = vectors.float()
         vectors = vectors / vectors.norm(p=2, dim=-1, keepdim=True)
         return vectors.cpu().numpy().tolist()
@@ -60,8 +64,40 @@ class AIModels:
         return vector.cpu().numpy().flatten().tolist()
 
     @torch.no_grad()
+    def _run_florence_task(
+        self, task_prompt: str, images: list, max_new_tokens: int = 100
+    ) -> list:
+        prompts = [task_prompt] * len(images)
+        inputs = self.narrative_processor(
+            text=prompts, images=images, return_tensors="pt", padding=True
+        ).to(DEVICE, dtype=DTYPE)
+
+        generated_ids = self.narrative_model.generate(
+            input_ids=inputs["input_ids"],
+            pixel_values=inputs["pixel_values"],
+            attention_mask=inputs.get("attention_mask"),
+            max_new_tokens=100,
+            num_beams=1,
+            do_sample=False,
+            early_stopping=False,
+        )
+
+        raw_captions = self.narrative_processor.batch_decode(
+            generated_ids, skip_special_tokens=False
+        )
+
+        results = []
+        for raw, img in zip(raw_captions, images):
+            parsed = self.narrative_processor.post_process_generation(
+                raw, task=task_prompt, image_size=(img.width, img.height)
+            )
+            res = parsed.get(task_prompt, "A photo.").replace("<pad>", "").strip()
+            results.append(res)
+        return results
+
+    @torch.no_grad()
     def generate_captions_batch(self, image_paths: list) -> list:
-        """Generate captions for multiple images in one Florence-2 forward pass."""
+        """Generate captions for multiple images. Returns list of caption strings."""
         try:
             images = []
             for p in image_paths:
@@ -69,40 +105,12 @@ class AIModels:
                 img.thumbnail((768, 768))
                 images.append(img.convert("RGB"))
 
-            task_prompt = "<MORE_DETAILED_CAPTION>"
-            prompts = [task_prompt] * len(images)
-
-            inputs = self.narrative_processor(
-                text=prompts, images=images, return_tensors="pt", padding=True
-            ).to(DEVICE, dtype=DTYPE)
-
-            generated_ids = self.narrative_model.generate(
-                input_ids=inputs["input_ids"],
-                pixel_values=inputs["pixel_values"],
-                attention_mask=inputs.get("attention_mask"),
-                max_new_tokens=100,
-                num_beams=1,
-                do_sample=False,
-                early_stopping=False,
-            )
-
-            raw_captions = self.narrative_processor.batch_decode(
-                generated_ids, skip_special_tokens=False
-            )
-
-            captions = []
-            for i, (raw, img) in enumerate(zip(raw_captions, images)):
-                parsed = self.narrative_processor.post_process_generation(
-                    raw, task=task_prompt, image_size=(img.width, img.height)
-                )
-                caption = parsed.get(task_prompt, "A photo.")
-                caption = caption.replace("<pad>", "").strip()
-                captions.append(caption)
+            captions = self._run_florence_task("<MORE_DETAILED_CAPTION>", images, 77)
             return captions
 
         except Exception as e:
-            print(f"Florence-2 batch failed: {e}, falling back to per-image")
-            return [self.generate_caption(p) for p in image_paths]
+            print(f"Florence-2 caption batch failed: {e}")
+            return ["A photo." for _ in image_paths]
 
     @torch.no_grad()
     def generate_caption(self, image_path):
@@ -135,6 +143,7 @@ class AIModels:
             )
 
             return caption.get(task_prompt, "A photo.").replace("<pad>", "").strip()
+
 
         except Exception as e:
             print(f"[WARN] Florence-2 failed on {image_path}: {e}")

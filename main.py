@@ -22,6 +22,13 @@ async def lifespan(app: FastAPI):
     init_db()
     os.makedirs(COLLECTIONS_DIR, exist_ok=True)
     
+    try:
+        import nltk
+        nltk.download("wordnet", quiet=True)
+        nltk.download("omw-1.4", quiet=True)
+    except Exception as e:
+        print(f"Failed to download NLTK data: {e}")
+    
     models = AIModels()
     db = VectorDB()
     app.state.models = models

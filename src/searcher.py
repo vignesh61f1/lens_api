@@ -31,15 +31,15 @@ class HybridSearcher:
 
         self.known_cameras = set()
         for rec in records:
-            cam = rec.get("camera", "Unknown")
+            cam = rec.get("camera")
             if cam and cam != "Unknown":
                 cl = cam.lower()
                 self.known_cameras.add(cl)
-                self.known_cameras.update(cl.split())
+                self.known_cameras.update(tok for tok in cl.split() if len(tok) >= 4)
 
         self.known_formats = set()
         for rec in records:
-            fmt = rec.get("format", "Unknown")
+            fmt = rec.get("format")
             if fmt and fmt != "Unknown":
                 self.known_formats.add(fmt.lower())
 
@@ -51,15 +51,15 @@ class HybridSearcher:
 
         self.known_lenses = set()
         for rec in records:
-            lens = rec.get("lens", "Unknown")
+            lens = rec.get("lens")
             if lens and lens != "Unknown":
                 ll = lens.lower()
                 self.known_lenses.add(ll)
-                self.known_lenses.update(ll.split())
+                self.known_lenses.update(tok for tok in ll.split() if len(tok) >= 4)
 
         self.known_orientations = set()
         for rec in records:
-            o = rec.get("orientation", "Unknown")
+            o = rec.get("orientation")
             if o and o != "Unknown":
                 self.known_orientations.add(o.lower())
 
@@ -121,83 +121,145 @@ class HybridSearcher:
         },
     }
 
+    def _expand_query_terms(self, query_text: str):
+        try:
+            from nltk.corpus import wordnet
+        except ImportError:
+            wordnet = None
+
+        STOP_WORDS = {
+            "a", "an", "the", "and", "or", "but", "if", "then", "of", "in", "on", "at", 
+            "to", "for", "with", "about", "against", "between", "into", "through",
+            "during", "before", "after", "above", "below", "to", "from", "up", "down",
+            "in", "out", "on", "off", "over", "under", "again", "further", "then",
+            "once", "here", "there", "when", "where", "why", "how", "all", "any", "both",
+            "each", "few", "more", "most", "other", "some", "such", "no", "nor", "not",
+            "only", "own", "same", "so", "than", "too", "very", "s", "t", "can", "will",
+            "just", "don", "should", "now", "photo", "image", "find", "search", "show",
+            "taken", "captured", "shot", "picture", "is", "are", "was", "were", "be",
+            "been", "being", "have", "has", "had", "do", "does", "did", "this", "that"
+        }
+        
+        tokens = re.split(r'[\s\W]+', query_text.lower())
+        base_terms = set(t for t in tokens if len(t) >= 4 and t not in STOP_WORDS)
+        expanded = set(base_terms)
+        
+        if wordnet:
+            for term in base_terms:
+                try:
+                    for syn in wordnet.synsets(term):
+                        for lemma in syn.lemma_names():
+                            lw = lemma.lower().replace("_", " ")
+                            for w in lw.split():
+                                if len(w) >= 4 and w not in STOP_WORDS:
+                                    expanded.add(w)
+                except Exception:
+                    pass
+                    
+        return expanded
+
+    def _score_caption_keywords(self, expanded_terms: set, payload: dict) -> float:
+        if not expanded_terms: return 0.0
+        kw = payload.get("caption_keywords") or ""
+        kw_words = set(kw.split())
+        matches = len(expanded_terms & kw_words)
+        return min(matches / max(len(expanded_terms), 1), 1.0)
+
     def _parse_query(self, query_text: str):
-        conditions = []
+        hard_conditions = []
+        soft_hints = {}
         q = query_text.lower()
+        
+        explicit_signals = ["only", "taken with", "shot with", "using a", "with my", "using"]
+        is_explicit = any(s in q for s in explicit_signals)
 
         for pattern, cam in self._compiled_cameras:
             if pattern.search(q):
-                conditions.append(FieldCondition(key="camera", match=MatchText(text=cam)))
+                if is_explicit:
+                    hard_conditions.append(FieldCondition(key="camera", match=MatchText(text=cam)))
+                else:
+                    soft_hints["camera"] = cam
                 break
 
         for pattern, fmt in self._compiled_formats:
             if pattern.search(q):
-                conditions.append(FieldCondition(key="format", match=MatchValue(value=fmt.upper())))
+                hard_conditions.append(FieldCondition(key="format", match=MatchValue(value=fmt.upper())))
                 break
 
         for pattern, year in self._compiled_years:
             if pattern.search(q):
-                conditions.append(FieldCondition(key="year", match=MatchValue(value=int(year))))
+                hard_conditions.append(FieldCondition(key="year", match=MatchValue(value=int(year))))
                 break
 
         for pattern, lens in self._compiled_lenses:
             if pattern.search(q):
-                conditions.append(FieldCondition(key="lens", match=MatchText(text=lens)))
+                if is_explicit:
+                    hard_conditions.append(FieldCondition(key="lens", match=MatchText(text=lens)))
+                else:
+                    soft_hints["lens"] = lens
                 break
 
         for keyword, orient_val in self.NATURAL_LANGUAGE_MAPS["orientation"].items():
             if re.search(r"\b" + re.escape(keyword) + r"\b", q):
-                conditions.append(FieldCondition(key="orientation", match=MatchValue(value=orient_val)))
+                hard_conditions.append(FieldCondition(key="orientation", match=MatchValue(value=orient_val)))
                 break
 
         for keyword, flash_val in self.NATURAL_LANGUAGE_MAPS["flash_keywords"].items():
             if keyword in q:
-                conditions.append(FieldCondition(key="flash", match=MatchValue(value=flash_val.capitalize())))
+                hard_conditions.append(FieldCondition(key="flash", match=MatchValue(value=flash_val.capitalize())))
                 break
 
         for keyword, (fmin, fmax) in self.NATURAL_LANGUAGE_MAPS["focal_range"].items():
             if keyword in q:
                 r = Range(gte=fmin if fmin > 0 else None, lte=fmax if fmax < 9999 else None)
-                conditions.append(FieldCondition(key="focal_length_num", range=r))
+                hard_conditions.append(FieldCondition(key="focal_length_num", range=r))
                 break
 
         for keyword, (imin, imax) in self.NATURAL_LANGUAGE_MAPS["iso_range"].items():
             if keyword in q:
                 r = Range(gte=imin if imin > 0 else None, lte=imax if imax < 999999 else None)
-                conditions.append(FieldCondition(key="iso_num", range=r))
+                hard_conditions.append(FieldCondition(key="iso_num", range=r))
                 break
 
         for keyword, (amin, amax) in self.NATURAL_LANGUAGE_MAPS["aperture_range"].items():
             if keyword in q:
                 r = Range(gte=amin if amin > 0 else None, lte=amax if amax < 99 else None)
-                conditions.append(FieldCondition(key="aperture_num", range=r))
+                hard_conditions.append(FieldCondition(key="aperture_num", range=r))
                 break
 
         for keyword, min_shutter in self.NATURAL_LANGUAGE_MAPS["exposure"].items():
             if keyword in q:
-                conditions.append(FieldCondition(key="shutter_num", range=Range(gte=min_shutter)))
+                hard_conditions.append(FieldCondition(key="shutter_num", range=Range(gte=min_shutter)))
                 break
 
-        return Filter(must=conditions) if conditions else None
+        hard_filter = Filter(must=hard_conditions) if hard_conditions else None
+        return hard_filter, soft_hints
 
     @lru_cache(maxsize=256)
     def _cached_text_embedding(self, query_text: str):
         return self.models.get_text_embedding(query_text)
 
-    def search(self, query_text: str, limit: int = 20):
+    def search(self, query_text: str, limit: int = 20, collection_id: str = None):
         print(f"[SEARCH] '{query_text}'")
         vector = self._cached_text_embedding(query_text)
-        filter_ = self._parse_query(query_text)
+        hard_filter, soft_hints = self._parse_query(query_text)
 
-        if filter_:
-            print(f"[FILTER] {filter_}")
+        if collection_id:
+            coll_condition = FieldCondition(key="collection_id", match=MatchValue(value=collection_id))
+            if hard_filter and hard_filter.must:
+                hard_filter = Filter(must=list(hard_filter.must) + [coll_condition])
+            else:
+                hard_filter = Filter(must=[coll_condition])
+
+        if hard_filter:
+            print(f"[FILTER] {hard_filter}")
 
         try:
             response = self.client.query_points(
                 collection_name=QDRANT_COLLECTION,
                 query=vector,
-                query_filter=filter_,
-                limit=limit,
+                query_filter=hard_filter,
+                limit=limit * 3,
                 with_payload=True,
                 with_vectors=False,
             )
@@ -206,13 +268,34 @@ class HybridSearcher:
             response = self.client.query_points(
                 collection_name=QDRANT_COLLECTION,
                 query=vector,
-                limit=limit,
+                limit=limit * 3,
                 with_payload=True,
                 with_vectors=False,
             )
-            filter_ = None
+            hard_filter = None
+            
+        expanded_terms = self._expand_query_terms(query_text)
 
-        results = [{"_distance": round(2 * (1 - h.score), 6), **h.payload} for h in response.points]
-        results.sort(key=lambda x: x["_distance"])
-        filter_str = str(filter_) if filter_ else None
+        results = []
+        for h in response.points:
+            siglip_score = h.score
+            keyword_score = self._score_caption_keywords(expanded_terms, h.payload)
+            
+            soft_bonus = 0.0
+            if soft_hints:
+                c = h.payload.get("camera", "").lower() if h.payload.get("camera") else ""
+                l = h.payload.get("lens", "").lower() if h.payload.get("lens") else ""
+                if "camera" in soft_hints and soft_hints["camera"] in c:
+                    soft_bonus += 0.05
+                if "lens" in soft_hints and soft_hints["lens"] in l:
+                    soft_bonus += 0.05
+                    
+            combined = siglip_score * 0.65 + keyword_score * 0.25 + soft_bonus * 0.10
+            _dist = round(2 * (1 - combined), 6)
+            results.append({"_distance": _dist, "_combined": combined, **h.payload})
+            
+        results.sort(key=lambda x: x["_combined"], reverse=True)
+        results = results[:limit]
+        
+        filter_str = str(hard_filter) if hard_filter else None
         return results, filter_str

@@ -28,21 +28,39 @@ class VectorDB:
                 collection_name=QDRANT_COLLECTION,
                 vectors_config=VectorParams(size=768, distance=Distance.COSINE),
             )
-            self.client.create_payload_index(
-                QDRANT_COLLECTION, "camera",
-                field_schema=TextIndexParams(
-                    type="text", tokenizer=TokenizerType.WORD, lowercase=True
-                ),
-            )
-            self.client.create_payload_index(
-                QDRANT_COLLECTION, "lens",
-                field_schema=TextIndexParams(
-                    type="text", tokenizer=TokenizerType.WORD, lowercase=True
-                ),
-            )
             print(f"Created Qdrant collection: '{QDRANT_COLLECTION}'")
         else:
             print(f"Opened Qdrant collection: '{QDRANT_COLLECTION}'")
+        self._migrate_indexes()
+
+    def _migrate_indexes(self):
+        _KEYWORD_INDEXES = ["orientation", "flash", "format"]
+        _TEXT_INDEXES = ["camera", "lens", "caption_keywords"]
+        _INTEGER_INDEXES = ["year"]
+        _FLOAT_INDEXES = ["iso_num", "aperture_num", "shutter_num", "focal_length_num"]
+
+        for field in _KEYWORD_INDEXES:
+            try:
+                self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.KEYWORD)
+            except Exception: pass
+
+        for field in _TEXT_INDEXES:
+            try:
+                self.client.create_payload_index(
+                    QDRANT_COLLECTION, field,
+                    field_schema=TextIndexParams(type="text", tokenizer=TokenizerType.WORD, lowercase=True)
+                )
+            except Exception: pass
+            
+        for field in _INTEGER_INDEXES:
+            try:
+                self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.INTEGER)
+            except Exception: pass
+
+        for field in _FLOAT_INDEXES:
+            try:
+                self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.FLOAT)
+            except Exception: pass
 
     def upsert_batch(self, batch_data: list):
         points = [
