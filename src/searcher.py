@@ -92,7 +92,7 @@ class HybridSearcher:
         }
     }
 
-    def parse_query(self, query_text: str):
+    def _parse_query(self, query_text: str):
         conditions = []
         q = query_text.lower()
 
@@ -121,43 +121,15 @@ class HybridSearcher:
                 conditions.append(FieldCondition(key="orientation", match=MatchValue(value=orient_val)))
                 break
 
-        for keyword, flash_val in self.NATURAL_LANGUAGE_MAPS["flash_keywords"].items():
-            if keyword in q:
-                conditions.append(FieldCondition(key="flash", match=MatchValue(value=flash_val.capitalize())))
-                break
-
-        for keyword, (fmin, fmax) in self.NATURAL_LANGUAGE_MAPS["focal_range"].items():
-            if keyword in q:
-                r = Range(gte=fmin if fmin > 0 else None, lte=fmax if fmax < 9999 else None)
-                conditions.append(FieldCondition(key="focal_length_num", range=r))
-                break
-
-        for keyword, (imin, imax) in self.NATURAL_LANGUAGE_MAPS["iso_range"].items():
-            if keyword in q:
-                r = Range(gte=imin if imin > 0 else None, lte=imax if imax < 999999 else None)
-                conditions.append(FieldCondition(key="iso_num", range=r))
-                break
-
-        for keyword, (amin, amax) in self.NATURAL_LANGUAGE_MAPS["aperture_range"].items():
-            if keyword in q:
-                r = Range(gte=amin if amin > 0 else None, lte=amax if amax < 99 else None)
-                conditions.append(FieldCondition(key="aperture_num", range=r))
-                break
-
-        for keyword, min_shutter in self.NATURAL_LANGUAGE_MAPS["exposure"].items():
-            if keyword in q:
-                conditions.append(FieldCondition(key="shutter_num", range=Range(gte=min_shutter)))
-                break
-
         return Filter(must=conditions) if conditions else None
 
     @lru_cache(maxsize=256)
-    def cached_text_embedding(self, query_text: str):
+    def _cached_text_embedding(self, query_text: str):
         return self.models.get_text_embedding(query_text)
 
     def search(self, query_text: str, limit: int = 20):
         print(f"[SEARCH] '{query_text}'")
-        vector = self.cached_text_embedding(query_text)
+        vector = self._cached_text_embedding(query_text)
         filter_ = self._parse_query(query_text)
 
         if filter_:
