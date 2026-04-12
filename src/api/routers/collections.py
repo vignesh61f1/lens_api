@@ -1,12 +1,10 @@
 import os
 import shutil
 import glob
-
 from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from qdrant_client.models import Filter, FieldCondition, MatchValue
-
 from src.collections_db import (
     create_collection, list_collections,
     get_collection, update_collection, delete_collection
@@ -20,17 +18,17 @@ router = APIRouter(tags=["Collections"])
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-def _scan_images(directory: str) -> list:
+def scan_images(directory: str) -> list:
     paths = []
     for ext in ("*.jpg", "*.jpeg", "*.png", "*.webp"):
         paths.extend(glob.glob(os.path.join(directory, ext)))
         paths.extend(glob.glob(os.path.join(directory, ext.upper())))
     return list(set(paths))
 
-def _count_images(directory: str) -> int:
-    return len(_scan_images(directory))
+def count_images(directory: str) -> int:
+    return len(scan_images(directory))
 
-def _get_thumbnail_url(collection: dict) -> str | None:
+def get_thumbnail_url(collection: dict) -> str | None:
     cid = collection["id"]
     directory = collection["path"]
     custom_thumb = collection.get("thumbnail_file")
@@ -45,7 +43,7 @@ def _get_thumbnail_url(collection: dict) -> str | None:
             return f"/collections/{cid}/img/{custom_thumb}"
 
     # Priority 2: Auto-select (first image)
-    imgs = _scan_images(directory)
+    imgs = scan_images(directory)
     if not imgs:
         return None
     filename = os.path.basename(sorted(imgs)[0])
@@ -67,7 +65,7 @@ def api_create_collection(body: CollectionCreate):
 def api_list_collections():
     colls = list_collections()
     for c in colls:
-        c["thumbnail"] = _get_thumbnail_url(dict(c))
+        c["thumbnail"] = get_thumbnail_url(dict(c))
     return colls
 
 
@@ -76,7 +74,7 @@ def api_get_collection(cid: str):
     c = get_collection(cid)
     if not c:
         raise HTTPException(404, "Collection not found")
-    c["thumbnail"] = _get_thumbnail_url(c)
+    c["thumbnail"] = get_thumbnail_url(c)
     return c
 
 
@@ -144,7 +142,7 @@ def api_list_images(cid: str, db: VectorDB = Depends(get_db)):
         return {"processed": True, "images": records}
     else:
         # Return raw filenames from disk
-        files = _scan_images(c["path"])
+        files = scan_images(c["path"])
         images = [{"filename": os.path.basename(f)} for f in files]
         return {"processed": False, "images": images}
 

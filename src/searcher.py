@@ -11,9 +11,9 @@ class HybridSearcher:
     def __init__(self, models: AIModels, db: VectorDB):
         self.models = models
         self.client = db.get_client()
-        self._build_dynamic_vocabulary()
+        self.build_dynamic_vocabulary()
 
-    def _build_dynamic_vocabulary(self):
+    def build_dynamic_vocabulary(self):
         print("Building dynamic vocabulary from Qdrant...")
 
         records = []
@@ -66,7 +66,7 @@ class HybridSearcher:
 
         print(f"  {len(self.known_cameras)} camera terms | {len(self.known_lenses)} lens terms | {len(self.known_years)} years")
 
-        self._compiled_cameras = [
+        self.compiled_cameras = [
             (re.compile(r"\b" + re.escape(c) + r"\b"), c)
             for c in sorted(self.known_cameras, key=len, reverse=True)
         ]
@@ -135,39 +135,10 @@ class HybridSearcher:
             "landscape": "Landscape",
             "horizontal": "Landscape",
             "square": "Square",
-        },
-        "focal_range": {
-            "wide angle": (0, 35),
-            "wide": (0, 35),
-            "ultrawide": (0, 24),
-            "telephoto": (85, 9999),
-            "zoom": (85, 9999),
-            "macro": (0, 105),
-        },
-        "iso_range": {
-            "low light": (1600, 999999),
-            "night": (1600, 999999),
-            "high iso": (3200, 999999),
-            "low iso": (0, 400),
-        },
-        "aperture_range": {
-            "bokeh": (0, 2.8),
-            "blurry background": (0, 2.8),
-            "shallow depth": (0, 2.8),
-            "sharp": (8, 99),
-        },
-        "flash_keywords": {
-            "no flash": "off",
-            "without flash": "off",
-            "natural light": "off",
-            "flash": "on",
-        },
-        "exposure": {
-            "long exposure": 1.0,
-        },
+        }
     }
 
-    def _expand_query_terms(self, query_text: str):
+    def expand_query_terms(self, query_text: str):
         try:
             from nltk.corpus import wordnet
         except ImportError:
@@ -218,7 +189,7 @@ class HybridSearcher:
         matches = len(expanded_terms & kw_words)
         return min(matches / max(min(len(expanded_terms), 3), 1), 1.0)
 
-    def _parse_relative_dates(self, q: str):
+    def parse_relative_dates(self, q: str):
         today = date.today()
 
         def _to_int(d):
@@ -301,7 +272,7 @@ class HybridSearcher:
 
         return None
 
-    def _parse_query(self, query_text: str):
+    def parse_query(self, query_text: str):
         hard_conditions = []
         soft_hints = {}
         q = query_text.lower()
@@ -309,7 +280,7 @@ class HybridSearcher:
         explicit_signals = ["only", "taken with", "shot with", "using a", "with my", "using"]
         is_explicit = any(s in q for s in explicit_signals)
 
-        for pattern, cam in self._compiled_cameras:
+        for pattern, cam in self.compiled_cameras:
             if pattern.search(q):
                 if is_explicit:
                     hard_conditions.append(FieldCondition(key="camera", match=MatchText(text=cam)))
@@ -340,35 +311,7 @@ class HybridSearcher:
                 hard_conditions.append(FieldCondition(key="orientation", match=MatchValue(value=orient_val)))
                 break
 
-        for keyword, flash_val in self.NATURAL_LANGUAGE_MAPS["flash_keywords"].items():
-            if keyword in q:
-                hard_conditions.append(FieldCondition(key="flash", match=MatchValue(value=flash_val.capitalize())))
-                break
-
-        for keyword, (fmin, fmax) in self.NATURAL_LANGUAGE_MAPS["focal_range"].items():
-            if keyword in q:
-                r = Range(gte=fmin if fmin > 0 else None, lte=fmax if fmax < 9999 else None)
-                hard_conditions.append(FieldCondition(key="focal_length_num", range=r))
-                break
-
-        for keyword, (imin, imax) in self.NATURAL_LANGUAGE_MAPS["iso_range"].items():
-            if keyword in q:
-                r = Range(gte=imin if imin > 0 else None, lte=imax if imax < 999999 else None)
-                hard_conditions.append(FieldCondition(key="iso_num", range=r))
-                break
-
-        for keyword, (amin, amax) in self.NATURAL_LANGUAGE_MAPS["aperture_range"].items():
-            if keyword in q:
-                r = Range(gte=amin if amin > 0 else None, lte=amax if amax < 99 else None)
-                hard_conditions.append(FieldCondition(key="aperture_num", range=r))
-                break
-
-        for keyword, min_shutter in self.NATURAL_LANGUAGE_MAPS["exposure"].items():
-            if keyword in q:
-                hard_conditions.append(FieldCondition(key="shutter_num", range=Range(gte=min_shutter)))
-                break
-
-        date_filter = self._parse_relative_dates(q)
+        date_filter = self.parse_relative_dates(q)
         if date_filter:
             hard_conditions.append(date_filter)
 
@@ -403,10 +346,10 @@ class HybridSearcher:
         return hard_filter, soft_hints
 
     @lru_cache(maxsize=256)
-    def _cached_text_embedding(self, query_text: str):
+    def cached_text_embedding(self, query_text: str):
         return self.models.get_text_embedding(query_text)
 
-    def _adaptive_cutoff(self, results):
+    def adaptive_cutoff(self, results):
         if len(results) < 3:
             return results
 
@@ -442,8 +385,8 @@ class HybridSearcher:
 
     def search(self, query_text: str, limit: int = 50, collection_id: str = None):
         print(f"[SEARCH] '{query_text}'")
-        vector = self._cached_text_embedding(query_text)
-        hard_filter, soft_hints = self._parse_query(query_text)
+        vector = self.cached_text_embedding(query_text)
+        hard_filter, soft_hints = self.parse_query(query_text)
 
         if collection_id:
             coll_condition = FieldCondition(key="collection_id", match=MatchValue(value=collection_id))
@@ -475,7 +418,7 @@ class HybridSearcher:
             )
             hard_filter = None
 
-        expanded_terms = self._expand_query_terms(query_text)
+        expanded_terms = self.expand_query_terms(query_text)
 
         results = []
         for h in response.points:
@@ -497,7 +440,7 @@ class HybridSearcher:
 
         results.sort(key=lambda x: x["_combined"], reverse=True)
 
-        results = self._adaptive_cutoff(results)
+        results = self.adaptive_cutoff(results)
         results = results[:limit]
 
         filter_str = str(hard_filter) if hard_filter else None

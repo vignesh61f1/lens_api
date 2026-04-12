@@ -1,18 +1,20 @@
 import os
 import threading
-
 from fastapi import APIRouter, HTTPException, Depends, UploadFile, File, Query
-
 from src.collections_db import get_collection, update_collection
 from src.ingestor_runner import run_collection_ingestion, get_progress
 from src.config import QDRANT_COLLECTION
 from src.api.dependencies import get_db, get_models, get_searcher
-from src.api.routers.collections import _count_images
+from src.api.routers.collections import count_images
 from qdrant_client.models import Filter, FieldCondition, MatchValue
-
 from src.models import AIModels
 from src.database import VectorDB
 from src.searcher import HybridSearcher
+from collections import defaultdict
+import glob
+from src.ingestor import _compute_md5, _compute_phash, _phash_hamming
+from src.database import filename_to_point_id
+from pydantic import BaseModel
 
 router = APIRouter(tags=["Processing"])
 
@@ -34,7 +36,7 @@ async def api_upload_images(cid: str, files: list[UploadFile] = File(...)):
         saved += 1
 
     # Update image count
-    total = _count_images(c["path"])
+    total = count_images(c["path"])
     update_collection(cid, image_count=total, processed=0)
     return {"saved": saved, "total": total}
 
@@ -80,8 +82,8 @@ def api_process_collection(
         except Exception as e:
             print(f"[WARN] Could not fetch existing filenames: {e}")
 
-    def on_complete(_total: int):
-        actual_count = _count_images(c["path"])
+    def on_complete(total: int):
+        actual_count = count_images(c["path"])
         update_collection(cid, processed=1, image_count=actual_count)
         try:
             searcher._build_dynamic_vocabulary()
@@ -103,11 +105,7 @@ def api_collection_status(cid: str):
     return get_progress(cid)
 
 
-from collections import defaultdict
-import glob
-from src.ingestor import _compute_md5, _compute_phash, _phash_hamming
-from src.database import filename_to_point_id
-from pydantic import BaseModel
+
 
 class DuplicateAction(BaseModel):
     keep_id: str
@@ -204,7 +202,7 @@ def duplicates_resolve_files(cid: str, action: FileDuplicateAction):
             except Exception as e:
                 print(f"Failed to delete {fpath}: {e}")
     
-    total = _count_images(c["path"])
+    total = count_images(c["path"])
     update_collection(cid, image_count=total)
     return {"status": "success", "deleted": deleted}
 
@@ -290,7 +288,7 @@ def duplicates_resolve(cid: str, action: DuplicateAction, db: VectorDB = Depends
                 
             client.delete(collection_name=QDRANT_COLLECTION, points_selector=[filename_to_point_id(del_id)])
             
-    total = _count_images(c["path"])
+    total = count_images(c["path"])
     update_collection(cid, image_count=total)
     
     return {"status": "success", "deleted": len(action.delete_ids)}

@@ -4,16 +4,16 @@ Resets on server restart — suitable for demo / final project use.
 import threading
 from collections import deque
 
-_lock = threading.Lock()
-_search_log: deque = deque(maxlen=500)
-_ingestion_log: deque = deque(maxlen=50)
+lock = threading.Lock()
+search_log: deque = deque(maxlen=500)
+ingestion_log: deque = deque(maxlen=50)
 
 RELEVANCE_THRESHOLD = 1.95
 
 
 def log_search(query: str, result_count: int, distances: list, latency_ms: float, filter_applied: bool):
-    with _lock:
-        _search_log.append({
+    with lock:
+        search_log.append({
             "query": query,
             "result_count": result_count,
             "distances": list(distances),
@@ -23,8 +23,8 @@ def log_search(query: str, result_count: int, distances: list, latency_ms: float
 
 
 def log_ingestion(collection_id: str, total_images: int, siglip_ms: float, florence_ms: float, total_ms: float):
-    with _lock:
-        _ingestion_log.append({
+    with lock:
+        ingestion_log.append({
             "collection_id": collection_id,
             "total_images": total_images,
             "siglip_ms": siglip_ms,
@@ -34,8 +34,8 @@ def log_ingestion(collection_id: str, total_images: int, siglip_ms: float, flore
 
 
 def get_search_stats() -> dict:
-    with _lock:
-        logs = list(_search_log)
+    with lock:
+        logs = list(search_log)
 
     empty = {
         "total_queries": 0,
@@ -86,8 +86,8 @@ def get_search_stats() -> dict:
 
 
 def get_ingestion_stats() -> dict:
-    with _lock:
-        logs = list(_ingestion_log)
+    with lock:
+        logs = list(ingestion_log)
 
     if not logs:
         return {

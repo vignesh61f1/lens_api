@@ -21,7 +21,7 @@ class VectorDB:
             self.client = QdrantClient(path=QDRANT_PATH)
         self._init_collection()
 
-    def _init_collection(self):
+    def init_collection(self):
         existing = {c.name for c in self.client.get_collections().collections}
         if QDRANT_COLLECTION not in existing:
             self.client.create_collection(
@@ -33,18 +33,18 @@ class VectorDB:
             print(f"Opened Qdrant collection: '{QDRANT_COLLECTION}'")
         self._migrate_indexes()
 
-    def _migrate_indexes(self):
-        _KEYWORD_INDEXES = ["orientation", "flash", "format"]
-        _TEXT_INDEXES = ["camera", "lens", "caption_keywords", "scene_tags", "filename"]
-        _INTEGER_INDEXES = ["year", "month", "day", "date_int"]
-        _FLOAT_INDEXES = ["iso_num", "aperture_num", "shutter_num", "focal_length_num"]
+    def migrate_indexes(self):
+        KEYWORD_INDEXES = ["orientation", "flash", "format"]
+        TEXT_INDEXES = ["camera", "lens", "caption_keywords", "scene_tags", "filename"]
+        INTEGER_INDEXES = ["year", "month", "day", "date_int"]
+        FLOAT_INDEXES = ["iso_num", "aperture_num", "shutter_num", "focal_length_num"]
 
-        for field in _KEYWORD_INDEXES:
+        for field in KEYWORD_INDEXES:
             try:
                 self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.KEYWORD)
             except Exception: pass
 
-        for field in _TEXT_INDEXES:
+        for field in TEXT_INDEXES:
             try:
                 self.client.create_payload_index(
                     QDRANT_COLLECTION, field,
@@ -52,12 +52,12 @@ class VectorDB:
                 )
             except Exception: pass
             
-        for field in _INTEGER_INDEXES:
+        for field in INTEGER_INDEXES:
             try:
                 self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.INTEGER)
             except Exception: pass
 
-        for field in _FLOAT_INDEXES:
+        for field in FLOAT_INDEXES:
             try:
                 self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.FLOAT)
             except Exception: pass
