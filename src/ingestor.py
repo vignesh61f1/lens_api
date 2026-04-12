@@ -11,33 +11,13 @@ from src.database import VectorDB
 from src import metrics_store
 
 
-def _parse_gps_coord(coord, ref):
-    """Convert GPS EXIF coordinate to decimal degrees."""
-    try:
-        degrees = float(coord[0])
-        minutes = float(coord[1])
-        seconds = float(coord[2])
-        decimal = degrees + (minutes / 60.0) + (seconds / 3600.0)
-        if ref in ("S", "W"):
-            decimal = -decimal
-        return round(decimal, 6)
-    except Exception:
-        return None
-
-
 def extract_metadata(image_path):
     metadata = {
         "timestamp": "Unknown",
         "camera": "Unknown",
-        "location": "Unknown",
         "resolution": "Unknown",
         "format": "Unknown",
         "lens": "Unknown",
-        "iso": "Unknown",
-        "aperture": "Unknown",
-        "shutter_speed": "Unknown",
-        "focal_length": "Unknown",
-        "flash": "Unknown",
         "orientation": "Unknown",
     }
 
@@ -75,62 +55,6 @@ def extract_metadata(image_path):
 
                     elif tag_name == "LensModel":
                         metadata["lens"] = str(value).strip()
-
-                    elif tag_name == "ISOSpeedRatings":
-                        metadata["iso"] = str(value)
-
-                    elif tag_name == "FNumber":
-                        try:
-                            f_val = float(value)
-                            metadata["aperture"] = f"f/{f_val:.1f}"
-                        except (TypeError, ValueError):
-                            metadata["aperture"] = str(value)
-
-                    elif tag_name == "ExposureTime":
-                        try:
-                            exp = float(value)
-                            if exp >= 1:
-                                metadata["shutter_speed"] = f"{exp:.1f}s"
-                            else:
-                                metadata["shutter_speed"] = f"1/{int(1 / exp)}s"
-                        except (TypeError, ValueError, ZeroDivisionError):
-                            metadata["shutter_speed"] = str(value)
-
-                    elif tag_name == "FocalLength":
-                        try:
-                            metadata["focal_length"] = f"{float(value):.0f}mm"
-                        except (TypeError, ValueError):
-                            metadata["focal_length"] = str(value)
-
-                    elif tag_name == "Flash":
-                        try:
-                            flash_val = int(value)
-                            # Bit 0 of flash value indicates if flash fired
-                            metadata["flash"] = "On" if (flash_val & 1) else "Off"
-                        except (TypeError, ValueError):
-                            metadata["flash"] = str(value)
-
-                    elif tag_name == "GPSInfo":
-                        try:
-                            gps_data = {}
-                            for gps_tag_id, gps_val in value.items():
-                                gps_tag = GPSTAGS.get(gps_tag_id, gps_tag_id)
-                                gps_data[gps_tag] = gps_val
-
-                            lat = _parse_gps_coord(
-                                gps_data.get("GPSLatitude"),
-                                gps_data.get("GPSLatitudeRef", "N"),
-                            )
-                            lng = _parse_gps_coord(
-                                gps_data.get("GPSLongitude"),
-                                gps_data.get("GPSLongitudeRef", "E"),
-                            )
-                            if lat and lng:
-                                metadata["location"] = f"{lat}, {lng}"
-                            else:
-                                metadata["location"] = "GPS Coordinates Embedded"
-                        except Exception:
-                            metadata["location"] = "GPS Coordinates Embedded"
 
     except Exception as e:
         print(f"Warning: Could not extract metadata from {image_path}: {e}")
@@ -176,9 +100,9 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
     # Pre-compute vectors for batch N+1 while Florence-2 processes batch N
     prefetch_result = {"vectors": None, "paths": None, "siglip_ms": 0.0}
     prefetch_event = threading.Event()
-    _total_siglip_ms = 0.0
-    _total_florence_ms = 0.0
-    _ingest_start = time.perf_counter()
+    total_siglip_ms = 0.0
+    total_florence_ms = 0.0
+    ingest_start = time.perf_counter()
 
     def prefetch_siglip(paths):
         _t = time.perf_counter()
@@ -197,7 +121,7 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
         # Wait for prefetched vectors for this batch
         prefetch_event.wait()
         vectors = prefetch_result["vectors"]
-        _total_siglip_ms += prefetch_result.get("siglip_ms", 0.0)
+        total_siglip_ms += prefetch_result.get("siglip_ms", 0.0)
         prefetch_event.clear()
 
         # Kick off SigLIP for next batch immediately (async)
@@ -213,7 +137,7 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
         for k in range(0, len(batch_paths), CAPTION_BATCH_SIZE):
             sub_batch = batch_paths[k : k + CAPTION_BATCH_SIZE]
             captions.extend(models.generate_captions_batch(sub_batch))
-        _total_florence_ms += (time.perf_counter() - _florence_t) * 1000
+        total_florence_ms += (time.perf_counter() - _florence_t) * 1000
 
         # Build records
         batch_data = []
@@ -221,37 +145,6 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
             try:
                 meta = extract_metadata(path)
                 filename = os.path.basename(path)
-
-                # Numeric fields for Qdrant range filters
-                iso_num = None
-                try:
-                    iso_num = int(meta["iso"])
-                except (ValueError, TypeError):
-                    pass
-
-                aperture_num = None
-                try:
-                    aperture_num = float(meta["aperture"].replace("f/", ""))
-                except (ValueError, TypeError, AttributeError):
-                    pass
-
-                focal_num = None
-                try:
-                    focal_num = float(meta["focal_length"].replace("mm", ""))
-                except (ValueError, TypeError, AttributeError):
-                    pass
-
-                shutter_num = None
-                try:
-                    s = meta["shutter_speed"]
-                    if s.endswith("s") and "/" in s:
-                        parts = s[:-1].split("/")
-                        shutter_num = float(parts[0]) / float(parts[1])
-                    elif s.endswith("s"):
-                        shutter_num = float(s[:-1])
-                except (ValueError, TypeError, AttributeError):
-                    pass
-
                 year = None
                 try:
                     year = int(meta["timestamp"][:4])
@@ -268,19 +161,9 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
                     "caption": captions[j],
                     "timestamp": meta["timestamp"],
                     "camera": meta["camera"],
-                    "location": meta["location"],
                     "resolution": meta["resolution"],
                     "format": meta["format"],
                     "lens": meta["lens"],
-                    "iso": meta["iso"],
-                    "iso_num": iso_num,
-                    "aperture": meta["aperture"],
-                    "aperture_num": aperture_num,
-                    "shutter_speed": meta["shutter_speed"],
-                    "shutter_num": shutter_num,
-                    "focal_length": meta["focal_length"],
-                    "focal_length_num": focal_num,
-                    "flash": meta["flash"],
                     "orientation": meta["orientation"],
                     "year": year,
                 })
@@ -297,18 +180,18 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
             done = min((batch_idx + 1) * BATCH_SIZE, len(image_paths))
             progress_callback(int(done / len(image_paths) * 100), f"Indexed {done}/{len(image_paths)} images")
 
-    _total_ms = (time.perf_counter() - _ingest_start) * 1000
+    total_ms = (time.perf_counter() - ingest_start) * 1000
     metrics_store.log_ingestion(
         collection_id=collection_id or "unknown",
         total_images=len(image_paths),
-        siglip_ms=_total_siglip_ms,
-        florence_ms=_total_florence_ms,
-        total_ms=_total_ms,
+        siglip_ms=total_siglip_ms,
+        florence_ms=total_florence_ms,
+        total_ms=total_ms,
     )
     print("\n" + "=" * 50)
     print("INGESTION COMPLETE")
     print(f"Total Images Indexed: {len(image_paths)}")
-    print(f"SigLIP: {_total_siglip_ms:.0f}ms | Florence-2: {_total_florence_ms:.0f}ms | Total: {_total_ms:.0f}ms")
+    print(f"SigLIP: {total_siglip_ms:.0f}ms | Florence-2: {total_florence_ms:.0f}ms | Total: {total_ms:.0f}ms")
     print("=" * 50)
     return len(image_paths)
 

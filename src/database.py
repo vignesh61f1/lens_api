@@ -19,9 +19,9 @@ class VectorDB:
             self.client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
         else:
             self.client = QdrantClient(path=QDRANT_PATH)
-        self._init_collection()
+        self.init_collection()
 
-    def _init_collection(self):
+    def init_collection(self):
         existing = {c.name for c in self.client.get_collections().collections}
         if QDRANT_COLLECTION not in existing:
             self.client.create_collection(

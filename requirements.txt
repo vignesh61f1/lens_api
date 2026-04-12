@@ -66,13 +66,11 @@ requests==2.33.0
 rich==14.3.3
 rpds-py==0.30.0
 safetensors==0.7.0
-sentencepiece==0.2.1
 setuptools==82.0.1
 shellingham==1.5.4
 six==1.17.0
 smmap==5.0.3
 starlette==1.0.0
-streamlit==1.55.0
 sympy==1.14.0
 tantivy==0.25.1
 tenacity==9.1.4

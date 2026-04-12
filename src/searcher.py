@@ -10,9 +10,9 @@ class HybridSearcher:
     def __init__(self, models: AIModels, db: VectorDB):
         self.models = models
         self.client = db.get_client()
-        self._build_dynamic_vocabulary()
+        self.build_dynamic_vocabulary()
 
-    def _build_dynamic_vocabulary(self):
+    def build_dynamic_vocabulary(self):
         print("Building dynamic vocabulary from Qdrant...")
 
         records = []
@@ -89,39 +89,10 @@ class HybridSearcher:
             "landscape": "Landscape",
             "horizontal": "Landscape",
             "square": "Square",
-        },
-        "focal_range": {
-            "wide angle": (0, 35),
-            "wide": (0, 35),
-            "ultrawide": (0, 24),
-            "telephoto": (85, 9999),
-            "zoom": (85, 9999),
-            "macro": (0, 105),
-        },
-        "iso_range": {
-            "low light": (1600, 999999),
-            "night": (1600, 999999),
-            "high iso": (3200, 999999),
-            "low iso": (0, 400),
-        },
-        "aperture_range": {
-            "bokeh": (0, 2.8),
-            "blurry background": (0, 2.8),
-            "shallow depth": (0, 2.8),
-            "sharp": (8, 99),
-        },
-        "flash_keywords": {
-            "no flash": "off",
-            "without flash": "off",
-            "natural light": "off",
-            "flash": "on",
-        },
-        "exposure": {
-            "long exposure": 1.0,
-        },
+        }
     }
 
-    def _parse_query(self, query_text: str):
+    def parse_query(self, query_text: str):
         conditions = []
         q = query_text.lower()
 
@@ -181,12 +152,12 @@ class HybridSearcher:
         return Filter(must=conditions) if conditions else None
 
     @lru_cache(maxsize=256)
-    def _cached_text_embedding(self, query_text: str):
+    def cached_text_embedding(self, query_text: str):
         return self.models.get_text_embedding(query_text)
 
     def search(self, query_text: str, limit: int = 20):
         print(f"[SEARCH] '{query_text}'")
-        vector = self._cached_text_embedding(query_text)
+        vector = self.cached_text_embedding(query_text)
         filter_ = self._parse_query(query_text)
 
         if filter_:
