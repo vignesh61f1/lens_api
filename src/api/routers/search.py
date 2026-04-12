@@ -6,7 +6,7 @@ from src.api.dependencies import get_searcher
 from src.searcher import HybridSearcher
 from src.collections_db import get_collection
 from src.config import QDRANT_COLLECTION
-from src import metrics_store
+
 
 router = APIRouter(tags=["Search"])
 
@@ -17,11 +17,11 @@ def search(
     max_distance: float = Query(default=1.95, ge=0.0, le=2.0),
     searcher: HybridSearcher = Depends(get_searcher),
 ):
-    t0 = time.perf_counter()
+
     results, filter_applied = searcher.search(q, limit=limit)
-    latency_ms = (time.perf_counter() - t0) * 1000
+
     filtered = [r for r in results if r["_distance"] <= max_distance]
-    metrics_store.log_search(q, len(filtered), [r["_distance"] for r in filtered], latency_ms, filter_applied)
+   
     return {"query": q, "filter_applied": filter_applied, "count": len(filtered), "results": filtered}
 
 
@@ -73,8 +73,8 @@ def api_collection_search(
     results = [{"_distance": round(2 * (1 - h.score), 6), **h.payload} for h in response.points]
     results.sort(key=lambda x: x["_distance"])
     filtered = [r for r in results if r["_distance"] <= max_distance]
-    latency_ms = (time.perf_counter() - t0) * 1000
-    metrics_store.log_search(q, len(filtered), [r["_distance"] for r in filtered], latency_ms, bool(base_filter and base_filter.must))
+
+
 
     return {
         "query": q,

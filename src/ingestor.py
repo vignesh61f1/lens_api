@@ -3,12 +3,11 @@ import glob
 import time
 import threading
 from PIL import Image
-from PIL.ExifTags import TAGS, GPSTAGS
+from PIL.ExifTags import TAGS
 from tqdm import tqdm
 from src.config import  BATCH_SIZE, CAPTION_BATCH_SIZE
 from src.models import AIModels
 from src.database import VectorDB
-from src import metrics_store
 
 
 def extract_metadata(image_path):
@@ -181,13 +180,7 @@ def run_ingestion(image_dir=None, collection_id=None, db=None, models=None, prog
             progress_callback(int(done / len(image_paths) * 100), f"Indexed {done}/{len(image_paths)} images")
 
     total_ms = (time.perf_counter() - ingest_start) * 1000
-    metrics_store.log_ingestion(
-        collection_id=collection_id or "unknown",
-        total_images=len(image_paths),
-        siglip_ms=total_siglip_ms,
-        florence_ms=total_florence_ms,
-        total_ms=total_ms,
-    )
+    
     print("\n" + "=" * 50)
     print("INGESTION COMPLETE")
     print(f"Total Images Indexed: {len(image_paths)}")

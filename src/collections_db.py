@@ -6,7 +6,7 @@ import os
 DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "collections.db")
 
 
-def conn():
+def _conn():
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -14,7 +14,7 @@ def conn():
 
 
 def init_db():
-    with conn() as conn:
+    with _conn() as conn:
         # Create table if not exists
         conn.execute("""
             CREATE TABLE IF NOT EXISTS collections (
@@ -44,7 +44,7 @@ def init_db():
 def create_collection(name: str, path: str) -> dict:
     cid = str(uuid.uuid4())
     created_at = datetime.utcnow().isoformat()
-    with conn() as conn:
+    with _conn() as conn:
         conn.execute(
             "INSERT INTO collections (id, name, path, created_at) VALUES (?, ?, ?, ?)",
             (cid, name, path, created_at),
@@ -53,13 +53,13 @@ def create_collection(name: str, path: str) -> dict:
 
 
 def list_collections() -> list:
-    with conn() as conn:
+    with _conn() as conn:
         rows = conn.execute("SELECT * FROM collections ORDER BY created_at DESC").fetchall()
     return [dict(r) for r in rows]
 
 
 def get_collection(cid: str):
-    with conn() as conn:
+    with _conn() as conn:
         row = conn.execute("SELECT * FROM collections WHERE id = ?", (cid,)).fetchone()
     return dict(row) if row else None
 
@@ -67,17 +67,17 @@ def get_collection(cid: str):
 def update_collection(cid: str, **kwargs):
     sets = ", ".join(f"{k} = ?" for k in kwargs)
     vals = list(kwargs.values()) + [cid]
-    with conn() as conn:
+    with _conn() as conn:
         conn.execute(f"UPDATE collections SET {sets} WHERE id = ?", vals)
 
 
 def delete_collection(cid: str):
-    with conn() as conn:
+    with _conn() as conn:
         conn.execute("DELETE FROM collections WHERE id = ?", (cid,))
 
 
 def update_progress(cid: str, status: str, current: int = 0, total: int = 0):
-    with conn() as conn:
+    with _conn() as conn:
         conn.execute(
             "UPDATE collections SET progress_status=?, progress_current=?, progress_total=? WHERE id=?",
             (status, current, total, cid),
@@ -85,7 +85,7 @@ def update_progress(cid: str, status: str, current: int = 0, total: int = 0):
 
 
 def get_progress_from_db(cid: str) -> dict:
-    with conn() as conn:
+    with _conn() as conn:
         row = conn.execute(
             "SELECT progress_status, progress_current, progress_total FROM collections WHERE id=?", (cid,)
         ).fetchone()
