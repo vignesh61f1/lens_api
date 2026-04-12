@@ -16,7 +16,7 @@ def search(
     t0 = time.perf_counter()
     results, filter_applied = searcher.search(q, limit=limit)
     latency_ms = (time.perf_counter() - t0) * 1000
-    metrics_store.log_search(q, len(results), [r["distance"] for r in results], latency_ms, filter_applied)
+    metrics_store.log_search(q, len(results), [r["_distance"] for r in results], latency_ms, filter_applied)
     return {"query": q, "filter_applied": filter_applied, "count": len(results), "results": results}
 
 
@@ -37,7 +37,7 @@ def api_collection_search(
     results, filter_applied = searcher.search(q, limit=limit, collection_id=cid)
     latency_ms = (time.perf_counter() - t0) * 1000
 
-    metrics_store.log_search(q, len(results), [r["distance"] for r in results], latency_ms, bool(filter_applied))
+    metrics_store.log_search(q, len(results), [r["_distance"] for r in results], latency_ms, bool(filter_applied))
 
     return {
         "query": q,

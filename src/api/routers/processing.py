@@ -12,7 +12,7 @@ from src.database import VectorDB
 from src.searcher import HybridSearcher
 from collections import defaultdict
 import glob
-from src.ingestor import _compute_md5, _compute_phash, _phash_hamming
+from src.ingestor import compute_md5, compute_phash, phash_hamming
 from src.database import filename_to_point_id
 from pydantic import BaseModel
 
@@ -136,8 +136,8 @@ def duplicates_scan_files(cid: str):
     file_info = []
     for f in files:
         fname = os.path.basename(f)
-        md5 = _compute_md5(f)
-        phash = _compute_phash(f)
+        md5 = compute_md5(f)
+        phash = compute_phash(f)
         file_info.append({
             "filename": fname,
             "filepath": os.path.abspath(f),
@@ -165,7 +165,7 @@ def duplicates_scan_files(cid: str):
         remaining = []
         for other in unclustered:
             other_ph = other.get("phash")
-            if other_ph and _phash_hamming(seed_ph, other_ph) <= 5:
+            if other_ph and phash_hamming(seed_ph, other_ph) <= 5:
                 cluster.append(other)
             else:
                 remaining.append(other)
@@ -242,7 +242,7 @@ def duplicates_scan(cid: str, db: VectorDB = Depends(get_db)):
         remaining = []
         for other in unclustered:
             other_ph = other.payload.get("phash")
-            if other_ph and _phash_hamming(seed_ph, other_ph) <= 5:
+            if other_ph and phash_hamming(seed_ph, other_ph) <= 5:
                 cluster.append(other.payload)
             else:
                 remaining.append(other)

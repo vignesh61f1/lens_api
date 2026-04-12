@@ -19,7 +19,7 @@ class VectorDB:
             self.client = QdrantClient(host=QDRANT_HOST, port=QDRANT_PORT)
         else:
             self.client = QdrantClient(path=QDRANT_PATH)
-        self._init_collection()
+        self.init_collection()
 
     def init_collection(self):
         existing = {c.name for c in self.client.get_collections().collections}
@@ -31,7 +31,7 @@ class VectorDB:
             print(f"Created Qdrant collection: '{QDRANT_COLLECTION}'")
         else:
             print(f"Opened Qdrant collection: '{QDRANT_COLLECTION}'")
-        self._migrate_indexes()
+        self.migrate_indexes()
 
     def migrate_indexes(self):
         KEYWORD_INDEXES = ["orientation", "flash", "format"]
