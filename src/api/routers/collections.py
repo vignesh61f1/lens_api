@@ -11,12 +11,10 @@ from src.collections_db import (
 )
 from src.config import COLLECTIONS_DIR, QDRANT_COLLECTION
 from src.api.dependencies import get_db
-from src.schemas import CollectionCreate
+
 from src.database import VectorDB
 
 router = APIRouter(tags=["Collections"])
-
-# ── Helpers ────────────────────────────────────────────────────────────────────
 
 def scan_images(directory: str) -> list:
     paths = []
@@ -36,20 +34,23 @@ def get_thumbnail_url(collection: dict) -> str | None:
     if not directory or not os.path.isdir(directory):
         return None
     
-    # Priority 1: Custom thumbnail from DB
     if custom_thumb:
         thumb_path = os.path.join(directory, custom_thumb)
         if os.path.isfile(thumb_path):
             return f"/collections/{cid}/img/{custom_thumb}"
 
-    # Priority 2: Auto-select (first image)
     imgs = scan_images(directory)
     if not imgs:
         return None
     filename = os.path.basename(sorted(imgs)[0])
     return f"/collections/{cid}/img/{filename}"
 
-# ── Endpoints ──────────────────────────────────────────────────────────────────
+class CollectionCreate(BaseModel):
+    name: str
+
+class ThumbnailUpdate(BaseModel):
+    filename: str
+
 
 @router.post("/collections")
 def api_create_collection(body: CollectionCreate):
@@ -78,8 +79,6 @@ def api_get_collection(cid: str):
     return c
 
 
-class ThumbnailUpdate(BaseModel):
-    filename: str
 
 @router.patch("/collections/{cid}/thumbnail")
 def api_set_thumbnail(cid: str, body: ThumbnailUpdate):
@@ -123,7 +122,6 @@ def api_list_images(cid: str, db: VectorDB = Depends(get_db)):
         raise HTTPException(404)
 
     if c["processed"]:
-        # Return Qdrant data with captions + metadata
         client = db.get_client()
         records = []
         offset = None
@@ -152,12 +150,10 @@ def serve_collection_image(cid: str, filename: str):
     c = get_collection(cid)
     if not c:
         raise HTTPException(404)
-    
-    # Sanitize & Resolve path
+
     filename = os.path.basename(filename)
     path = os.path.join(c["path"], filename)
     
-    # Robust Fallback: if absolute path in DB is stale, look in current COLLECTIONS_DIR
     if not os.path.isfile(path):
         fallback_path = os.path.join(COLLECTIONS_DIR, cid, filename)
         if os.path.isfile(fallback_path):
