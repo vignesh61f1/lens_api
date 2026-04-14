@@ -9,7 +9,6 @@ from tqdm import tqdm
 from src.config import BATCH_SIZE, CAPTION_BATCH_SIZE
 from src.models import AIModels
 from src.database import VectorDB
-from src import metrics_store
 import hashlib
 import re
 
@@ -314,13 +313,6 @@ def run_ingestion(
 
     meta_executor.shutdown(wait=False)
     _total_ms = (time.perf_counter() - ingest_start) * 1000
-    metrics_store.log_ingestion(
-        collection_id=collection_id or "unknown",
-        total_images=len(image_paths),
-        siglip_ms=total_siglip_ms,
-        florence_ms=total_florence_ms,
-        total_ms=_total_ms,
-    )
     print("\n" + "=" * 50)
     print("INGESTION COMPLETE")
     print(f"Total Images Indexed: {len(image_paths)}")

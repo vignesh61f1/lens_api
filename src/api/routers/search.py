@@ -1,9 +1,7 @@
-import time
 from fastapi import APIRouter, HTTPException, Depends, Query
 from src.api.dependencies import get_searcher
 from src.searcher import HybridSearcher
 from src.collections_db import get_collection
-from src import metrics_store
 
 router = APIRouter(tags=["Search"])
 
@@ -13,10 +11,7 @@ def search(
     limit: int = Query(default=50, ge=1, le=200),
     searcher: HybridSearcher = Depends(get_searcher),
 ):
-    t0 = time.perf_counter()
     results, filter_applied = searcher.search(q, limit=limit)
-    latency_ms = (time.perf_counter() - t0) * 1000
-    metrics_store.log_search(q, len(results), [r["_distance"] for r in results], latency_ms, filter_applied)
     return {"query": q, "filter_applied": filter_applied, "count": len(results), "results": results}
 
 
@@ -33,11 +28,8 @@ def api_collection_search(
     if not c["processed"]:
         raise HTTPException(400, "Collection not processed yet")
 
-    t0 = time.perf_counter()
     results, filter_applied = searcher.search(q, limit=limit, collection_id=cid)
-    latency_ms = (time.perf_counter() - t0) * 1000
 
-    metrics_store.log_search(q, len(results), [r["_distance"] for r in results], latency_ms, bool(filter_applied))
 
     return {
         "query": q,

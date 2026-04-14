@@ -5,12 +5,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 from src.models import AIModels
 from src.database import VectorDB
 from src.searcher import HybridSearcher
 from src.collections_db import init_db
-from src.api.routers import collections, processing, search, analytics
+from src.api.routers import collections, processing, search
 from src.config import COLLECTIONS_DIR
 
 @asynccontextmanager
@@ -53,7 +52,6 @@ app.add_middleware(
 app.include_router(search.router)
 app.include_router(collections.router)
 app.include_router(processing.router)
-app.include_router(analytics.router)
 
 @app.get("/", include_in_schema=False)
 def root():
