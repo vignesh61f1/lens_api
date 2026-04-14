@@ -2,8 +2,12 @@ import os
 import uuid
 from qdrant_client import QdrantClient
 from qdrant_client.models import (
-    Distance, VectorParams, PointStruct,
-    TextIndexParams, TokenizerType, PayloadSchemaType,
+    Distance,
+    VectorParams,
+    PointStruct,
+    TextIndexParams,
+    TokenizerType,
+    PayloadSchemaType,
 )
 from src.config import QDRANT_PATH, QDRANT_COLLECTION, QDRANT_HOST, QDRANT_PORT
 
@@ -34,33 +38,37 @@ class VectorDB:
         self.migrate_indexes()
 
     def migrate_indexes(self):
-        KEYWORD_INDEXES = ["orientation", "flash", "format"]
+        KEYWORD_INDEXES = ["orientation", "format"]
         TEXT_INDEXES = ["camera", "lens", "caption_keywords", "scene_tags", "filename"]
         INTEGER_INDEXES = ["year", "month", "day", "date_int"]
-        FLOAT_INDEXES = ["iso_num", "aperture_num", "shutter_num", "focal_length_num"]
 
         for field in KEYWORD_INDEXES:
             try:
-                self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.KEYWORD)
-            except Exception: pass
+                self.client.create_payload_index(
+                    QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.KEYWORD
+                )
+            except Exception:
+                pass
 
         for field in TEXT_INDEXES:
             try:
                 self.client.create_payload_index(
-                    QDRANT_COLLECTION, field,
-                    field_schema=TextIndexParams(type="text", tokenizer=TokenizerType.WORD, lowercase=True)
+                    QDRANT_COLLECTION,
+                    field,
+                    field_schema=TextIndexParams(
+                        type="text", tokenizer=TokenizerType.WORD, lowercase=True
+                    ),
                 )
-            except Exception: pass
-            
+            except Exception:
+                pass
+
         for field in INTEGER_INDEXES:
             try:
-                self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.INTEGER)
-            except Exception: pass
-
-        for field in FLOAT_INDEXES:
-            try:
-                self.client.create_payload_index(QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.FLOAT)
-            except Exception: pass
+                self.client.create_payload_index(
+                    QDRANT_COLLECTION, field, field_schema=PayloadSchemaType.INTEGER
+                )
+            except Exception:
+                pass
 
     def upsert_batch(self, batch_data: list):
         points = [

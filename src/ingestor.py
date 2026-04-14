@@ -19,129 +19,21 @@ except ImportError:
     imagehash = None
 
 STOP_WORDS = {
-    "a",
-    "an",
-    "the",
-    "and",
-    "or",
-    "but",
-    "if",
-    "then",
-    "of",
-    "in",
-    "on",
-    "at",
-    "to",
-    "for",
-    "with",
-    "about",
-    "against",
-    "between",
-    "into",
-    "through",
-    "during",
-    "before",
-    "after",
-    "above",
-    "below",
-    "to",
-    "from",
-    "up",
-    "down",
-    "in",
-    "out",
-    "on",
-    "off",
-    "over",
-    "under",
-    "again",
-    "further",
-    "then",
-    "once",
-    "here",
-    "there",
-    "when",
-    "where",
-    "why",
-    "how",
-    "all",
-    "any",
-    "both",
-    "each",
-    "few",
-    "more",
-    "most",
-    "other",
-    "some",
-    "such",
-    "no",
-    "nor",
-    "not",
-    "only",
-    "own",
-    "same",
-    "so",
-    "than",
-    "too",
-    "very",
-    "s",
-    "t",
-    "can",
-    "will",
-    "just",
-    "don",
-    "should",
-    "now",
-    "photo",
-    "image",
-    "find",
-    "search",
-    "show",
-    "taken",
-    "captured",
-    "shot",
-    "picture",
-    "is",
-    "are",
-    "was",
-    "were",
-    "be",
-    "been",
-    "being",
-    "have",
-    "has",
-    "had",
-    "do",
-    "does",
-    "did",
-    "this",
-    "that",
-    "these",
-    "those",
-    "i",
-    "me",
-    "my",
-    "myself",
-    "we",
-    "our",
-    "ours",
-    "ourselves",
-    "you",
-    "your",
-    "yours",
-    "yourself",
-    "yourselves",
-    "he",
-    "him",
-    "his",
-    "she",
-    "her",
-    "hers",
-    "it",
-    "its",
-    "they",
-    "them",
-    "their",
+    "a", "an", "the", "and", "or", "but", "if", "then",
+    "of", "in", "on", "at", "to", "for", "with", "about",
+    "against", "between", "into", "through", "during",
+    "before", "after", "above", "below", "from", "up",
+    "down", "out", "off", "over", "under", "again",
+    "further", "once", "here", "there", "when", "where",
+    "why", "how", "all", "any", "both", "each", "few",
+    "more", "most", "other", "some", "such", "no", "nor",
+    "not", "only", "own", "same", "so", "than", "too",
+    "very", "s", "t", "can", "will", "just", "don",
+    "should", "now", "photo", "image", "find", "search",
+    "show", "taken", "captured", "shot", "picture",
+    "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "do", "does", "did",
+    "this", "that"
 }
 
 
@@ -183,46 +75,27 @@ def extract_caption_keywords(caption: str) -> str:
                 valid.append(t)
     return " ".join(valid)
 
-
-SCENE_RULES = {
-    "birthday": ["cake", "candle", "balloon", "birthday", "celebrate"],
-    "wedding": ["dress", "bouquet", "bride", "groom", "wedding", "ceremony", "veil", "ring"],
-    "graduation": ["graduation", "cap", "gown", "diploma", "graduate"],
-    "food": ["plate", "dish", "meal", "food", "restaurant", "kitchen", "cooking", "eating", "dining", "pizza", "burger", "sushi", "coffee", "drink", "breakfast", "lunch", "dinner"],
-    "outdoor": ["tree", "sky", "grass", "mountain", "beach", "lake", "river", "ocean", "forest", "park", "garden", "trail", "hiking", "hill", "valley", "cliff", "meadow", "field"],
-    "indoor": ["room", "furniture", "table", "chair", "sofa", "bed", "window", "ceiling", "floor", "wall", "desk", "shelf", "lamp", "couch", "interior"],
-    "celebration": ["cake", "balloon", "gift", "party", "decoration", "celebrate", "confetti", "festive", "cheers"],
-    "sports": ["ball", "court", "field", "player", "game", "stadium", "sport", "running", "swimming", "tennis", "soccer", "football", "basketball", "cricket", "gym", "fitness", "yoga"],
-    "pet": ["dog", "cat", "puppy", "kitten", "bird", "pet", "parrot", "fish", "hamster", "rabbit"],
-    "travel": ["suitcase", "airport", "hotel", "tourist", "landmark", "temple", "monument", "statue", "passport", "luggage", "train", "bus", "flight", "backpack", "map"],
-    "night": ["night", "dark", "lights", "moon", "stars", "neon", "evening", "dusk", "illuminated", "glow", "fireworks"],
-    "selfie": ["selfie", "mirror", "front camera", "self portrait"],
-    "group": ["group", "crowd", "people", "friends", "family", "together", "gathering", "team", "couple"],
-    "portrait": ["person", "man", "woman", "face", "smile", "posing", "standing", "boy", "girl", "child", "baby", "kid"],
-    "vehicle": ["car", "truck", "bus", "motorcycle", "bicycle", "vehicle", "driving", "bike", "scooter", "boat", "ship", "train", "airplane"],
-    "water": ["water", "ocean", "sea", "lake", "river", "pool", "waterfall", "wave", "beach", "shore", "coast", "pond", "stream"],
-    "flower": ["flower", "petal", "bloom", "bouquet", "garden", "floral", "rose", "tulip", "sunflower", "lily", "daisy"],
-    "architecture": ["building", "tower", "bridge", "church", "castle", "structure", "skyscraper", "mosque", "cathedral", "palace", "dome", "arch", "facade", "column"],
-    "sunset": ["sunset", "sunrise", "dawn", "dusk", "golden hour", "twilight", "horizon"],
-    "rain": ["rain", "rainy", "umbrella", "wet", "puddle", "storm", "cloudy", "overcast"],
-    "snow": ["snow", "snowy", "winter", "ice", "frost", "frozen", "cold", "snowfall", "skiing"],
-    "street": ["street", "road", "sidewalk", "alley", "crosswalk", "traffic", "pedestrian", "urban", "city", "downtown"],
-    "music": ["guitar", "piano", "music", "concert", "singing", "band", "instrument", "drums", "microphone", "stage"],
-    "shopping": ["shop", "store", "mall", "market", "shopping", "merchandise", "display", "retail"],
-    "work": ["office", "desk", "computer", "laptop", "meeting", "workspace", "monitor", "keyboard"],
-    "camping": ["tent", "campfire", "camping", "bonfire", "outdoor", "wilderness", "marshmallow"],
-    "art": ["painting", "drawing", "sculpture", "mural", "gallery", "museum", "artwork", "canvas", "graffiti"],
-}
+MAX_SCENE_TAGS = 8
 
 
 def extract_scene_tags(caption: str) -> str:
-    caption_lower = caption.lower()
-    words = set(re.split(r"[\s\W]+", caption_lower))
-    tags = []
-    for scene, keywords in SCENE_RULES.items():
-        if any(kw in words or kw in caption_lower for kw in keywords):
-            tags.append(scene)
+    """Extract up to MAX_SCENE_TAGS dynamic tags from the caption text.
+
+    Works by tokenising the caption, discarding stopwords and very short
+    tokens, then returning the first unique survivors.  Because the caption
+    is already produced by Florence-2 <MORE_DETAILED_CAPTION>, this adds
+    zero processing overhead while allowing *any* subject (spaceship,
+    lightsaber, sushi …) to surface as a tag.
+    """
+    tokens = re.split(r"[\s\W]+", caption.lower())
+    tags: list[str] = []
+    for t in tokens:
+        if len(t) >= 3 and t not in STOP_WORDS and t not in tags:
+            tags.append(t)
+            if len(tags) >= MAX_SCENE_TAGS:
+                break
     return " ".join(tags)
+
 
 def extract_metadata(image_path):
     metadata = {
@@ -236,11 +109,9 @@ def extract_metadata(image_path):
 
     try:
         with Image.open(image_path) as img:
-            # 1. Format and Size
             metadata["format"] = img.format or "Unknown"
             metadata["resolution"] = f"{img.width} x {img.height}"
 
-            # Determine orientation from dimensions
             if img.width > img.height:
                 metadata["orientation"] = "Landscape"
             elif img.height > img.width:
@@ -248,7 +119,6 @@ def extract_metadata(image_path):
             else:
                 metadata["orientation"] = "Square"
 
-            # 2. EXIF Data — extract all available fields
             exif = img._getexif()
             if exif:
                 for tag_id, value in exif.items():
@@ -310,7 +180,6 @@ def run_ingestion(
         print(f"No new images to index in {image_dir}")
         return 0
 
-    # Split into SigLIP batches (large) then caption sub-batches (small)
     siglip_batches = [
         image_paths[i : i + BATCH_SIZE] for i in range(0, len(image_paths), BATCH_SIZE)
     ]
@@ -329,7 +198,9 @@ def run_ingestion(
 
     def prefetch_siglip(paths):
         t = time.perf_counter()
-        prefetch_result["vectors"] = models.get_image_embeddings_batch(image_paths=paths)
+        prefetch_result["vectors"] = models.get_image_embeddings_batch(
+            image_paths=paths
+        )
         prefetch_result["paths"] = paths
         prefetch_result["siglip_ms"] = (time.perf_counter() - t) * 1000
         prefetch_event.set()
@@ -339,34 +210,28 @@ def run_ingestion(
         abs_path = os.path.abspath(path)
         return meta, compute_md5(abs_path), compute_phash(abs_path)
 
-    # Kick off first batch immediately
     prefetch_thread = threading.Thread(
         target=prefetch_siglip, args=(siglip_batches[0],)
     )
     prefetch_thread.start()
 
-    # 3. Process and Insert
     for batch_idx, batch_paths in enumerate(tqdm(siglip_batches, desc="Batches")):
-        # Wait for prefetched vectors for this batch
         prefetch_event.wait()
         vectors = prefetch_result["vectors"]
         total_siglip_ms += prefetch_result.get("siglip_ms", 0.0)
         prefetch_event.clear()
 
-        # Kick off SigLIP for next batch immediately (async)
         if batch_idx + 1 < total_batches:
             next_thread = threading.Thread(
                 target=prefetch_siglip, args=(siglip_batches[batch_idx + 1],)
             )
             next_thread.start()
 
-        # Submit metadata+hash extraction in parallel (CPU/IO work)
-        meta_futures = [meta_executor.submit(extract_meta_and_hashes, p) for p in batch_paths]
-
-        # Load images once for Florence-2 captioning
+        meta_futures = [
+            meta_executor.submit(extract_meta_and_hashes, p) for p in batch_paths
+        ]
         batch_images = AIModels.load_images(batch_paths, max_size=768)
 
-        # --- Opt 1: Florence-2 batched captioning ---
         _florence_t = time.perf_counter()
         captions = []
         for k in range(0, len(batch_images), CAPTION_BATCH_SIZE):
@@ -374,7 +239,6 @@ def run_ingestion(
             captions.extend(models.generate_captions_batch(images=sub_images))
         total_florence_ms += (time.perf_counter() - _florence_t) * 1000
 
-        # Build records — collect pre-computed metadata from futures
         batch_data = []
         for j, path in enumerate(batch_paths):
             try:
@@ -460,7 +324,9 @@ def run_ingestion(
     print("\n" + "=" * 50)
     print("INGESTION COMPLETE")
     print(f"Total Images Indexed: {len(image_paths)}")
-    print(f"SigLIP: {total_siglip_ms:.0f}ms | Florence-2: {total_florence_ms:.0f}ms | Total: {_total_ms:.0f}ms")
+    print(
+        f"SigLIP: {total_siglip_ms:.0f}ms | Florence-2: {total_florence_ms:.0f}ms | Total: {_total_ms:.0f}ms"
+    )
     print("=" * 50)
     return len(image_paths)
 

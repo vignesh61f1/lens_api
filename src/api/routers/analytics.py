@@ -14,7 +14,6 @@ METADATA_FIELDS = ["camera", "lens", "location", "iso", "aperture", "focal_lengt
 def get_analytics(db: VectorDB = Depends(get_db)):
     client = db.get_client()
 
-    # --- System stats from Qdrant + SQLite ---
     try:
         info = client.get_collection(QDRANT_COLLECTION)
         total_images = info.points_count
@@ -25,7 +24,6 @@ def get_analytics(db: VectorDB = Depends(get_db)):
     total_collections = len(collections)
     processed_collections = sum(1 for c in collections if c.get("processed"))
 
-    # --- Metadata coverage (sample up to 1000 records) ---
     coverage_counts = {f: 0 for f in METADATA_FIELDS}
     sample_count = 0
     try:

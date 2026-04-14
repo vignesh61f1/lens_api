@@ -1,4 +1,5 @@
 import re
+from collections import defaultdict
 from datetime import date, timedelta
 from functools import lru_cache
 from qdrant_client.models import Filter, FieldCondition, MatchValue, MatchText, Range
@@ -64,7 +65,29 @@ class HybridSearcher:
             if o and o != "Unknown":
                 self.known_orientations.add(o.lower())
 
-        print(f"  {len(self.known_cameras)} camera terms | {len(self.known_lenses)} lens terms | {len(self.known_years)} years")
+        cooccurrence = defaultdict(lambda: defaultdict(int))
+        for rec in records:
+            tags = (rec.get("scene_tags") or "").split()
+            for i, word_a in enumerate(tags):
+                for word_b in tags[i + 1 :]:
+                    if word_a != word_b:
+                        cooccurrence[word_a][word_b] += 1
+                        cooccurrence[word_b][word_a] += 1
+
+        # Keep only partners that co-occur in at least 2 images
+        MIN_COOCCUR = 2
+        self.dynamic_synonyms = {}
+        for word, partners in cooccurrence.items():
+            related = [p for p, count in partners.items() if count >= MIN_COOCCUR]
+            if related:
+                self.dynamic_synonyms[word] = related
+
+        print(
+            f"  {len(self.known_cameras)} camera terms | {len(self.known_lenses)} lens terms | {len(self.known_years)} years"
+        )
+        print(
+            f"  {len(self.dynamic_synonyms)} dynamic synonym groups built from scene_tags"
+        )
 
         self.compiled_cameras = [
             (re.compile(r"\b" + re.escape(c) + r"\b"), c)
@@ -75,58 +98,34 @@ class HybridSearcher:
             for l in sorted(self.known_lenses, key=len, reverse=True)
         ]
         self._compiled_years = [
-            (re.compile(r"\b" + re.escape(y) + r"\b"), y)
-            for y in self.known_years
+            (re.compile(r"\b" + re.escape(y) + r"\b"), y) for y in self.known_years
         ]
         self._compiled_formats = [
-            (re.compile(r"\b" + re.escape(f) + r"\b"), f)
-            for f in self.known_formats
+            (re.compile(r"\b" + re.escape(f) + r"\b"), f) for f in self.known_formats
         ]
 
     MONTH_MAP = {
-        "january": 1, "jan": 1, "february": 2, "feb": 2,
-        "march": 3, "mar": 3, "april": 4, "apr": 4,
-        "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7,
-        "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
-        "october": 10, "oct": 10, "november": 11, "nov": 11,
-        "december": 12, "dec": 12,
-    }
+    "january": 1,   "jan": 1,
+    "february": 2,  "feb": 2,
+    "march": 3,     "mar": 3,
+    "april": 4,     "apr": 4,
+    "may": 5,
+    "june": 6,      "jun": 6,
+    "july": 7,      "jul": 7,
+    "august": 8,    "aug": 8,
+    "september": 9, "sep": 9, "sept": 9,
+    "october": 10,  "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
 
     SEASON_MAP = {
-        "spring": (3, 5),
-        "summer": (6, 8),
-        "fall": (9, 11),
-        "autumn": (9, 11),
-        "winter": (12, 2),
-    }
-
-    SCENE_SYNONYMS = {
-        "birthday": ["cake", "candle", "balloon", "party", "celebration", "decorations", "gifts"],
-        "wedding": ["bride", "groom", "bouquet", "ceremony", "dress", "ring", "veil", "altar"],
-        "vacation": ["beach", "hotel", "suitcase", "travel", "tourist", "resort", "pool", "sightseeing"],
-        "picnic": ["blanket", "grass", "outdoor", "food", "basket", "park"],
-        "graduation": ["cap", "gown", "diploma", "ceremony", "graduate", "tassel"],
-        "christmas": ["tree", "gifts", "ornaments", "lights", "decoration", "santa", "snow"],
-        "halloween": ["costume", "pumpkin", "scary", "mask", "trick", "treat"],
-        "thanksgiving": ["turkey", "dinner", "table", "family", "feast", "autumn"],
-        "concert": ["stage", "crowd", "music", "lights", "band", "performance", "singer"],
-        "camping": ["tent", "campfire", "forest", "outdoor", "nature", "hiking", "trail"],
-        "roadtrip": ["car", "highway", "road", "driving", "scenery", "landscape"],
-        "workout": ["gym", "exercise", "fitness", "running", "weights", "yoga", "training"],
-        "reunion": ["group", "people", "gathering", "family", "friends", "together"],
-        "festival": ["crowd", "stage", "music", "lights", "celebration", "dance", "colorful"],
-        "barbecue": ["grill", "outdoor", "food", "smoke", "meat", "garden", "friends"],
-        "cooking": ["kitchen", "stove", "ingredients", "chopping", "pan", "recipe"],
-        "gardening": ["plants", "soil", "flowers", "watering", "garden", "pots"],
-        "fishing": ["rod", "water", "boat", "lake", "river", "fish"],
-        "cycling": ["bicycle", "road", "helmet", "trail", "riding", "wheels"],
-        "swimming": ["pool", "water", "swimsuit", "diving", "splash", "floating"],
-        "study": ["books", "desk", "laptop", "notes", "library", "reading"],
-        "hike": ["trail", "mountain", "backpack", "nature", "forest", "summit", "path"],
-        "beach": ["sand", "ocean", "waves", "sunbathing", "umbrella", "shore", "surfing"],
-        "rain": ["umbrella", "wet", "puddle", "storm", "droplets", "cloudy"],
-        "snow": ["snowfall", "skiing", "snowman", "frost", "ice", "cold", "frozen"],
-    }
+    "spring": (3, 5),
+    "summer": (6, 8),
+    "fall": (9, 11),
+    "autumn": (9, 11),
+    "winter": (12, 2),
+}
 
     NATURAL_LANGUAGE_MAPS = {
         "orientation": {
@@ -138,35 +137,46 @@ class HybridSearcher:
         }
     }
 
-    def expand_query_terms(self, query_text: str):
+    def expand_query_terms(self, query_text: str):  # noqa: C901
+        """Expand user query into a broader set of search terms.
+
+        Uses fully dynamic co-occurrence synonyms learned from actual
+        scene_tags data in Qdrant.  No hardcoded dictionaries — if
+        'spaceship' and 'stars' co-occur in 2+ images, searching
+        'spaceship' auto-expands to include 'stars'.
+        """
         try:
             from nltk.corpus import wordnet
         except ImportError:
             wordnet = None
 
         STOP_WORDS = {
-            "a", "an", "the", "and", "or", "but", "if", "then", "of", "in", "on", "at", 
-            "to", "for", "with", "about", "against", "between", "into", "through",
-            "during", "before", "after", "above", "below", "to", "from", "up", "down",
-            "in", "out", "on", "off", "over", "under", "again", "further", "then",
-            "once", "here", "there", "when", "where", "why", "how", "all", "any", "both",
-            "each", "few", "more", "most", "other", "some", "such", "no", "nor", "not",
-            "only", "own", "same", "so", "than", "too", "very", "s", "t", "can", "will",
-            "just", "don", "should", "now", "photo", "image", "find", "search", "show",
-            "taken", "captured", "shot", "picture", "is", "are", "was", "were", "be",
-            "been", "being", "have", "has", "had", "do", "does", "did", "this", "that"
+             "a", "an", "the", "and", "or", "but", "if", "then",
+    "of", "in", "on", "at", "to", "for", "with", "about",
+    "against", "between", "into", "through", "during",
+    "before", "after", "above", "below", "from", "up",
+    "down", "out", "off", "over", "under", "again",
+    "further", "once", "here", "there", "when", "where",
+    "why", "how", "all", "any", "both", "each", "few",
+    "more", "most", "other", "some", "such", "no", "nor",
+    "not", "only", "own", "same", "so", "than", "too",
+    "very", "s", "t", "can", "will", "just", "don",
+    "should", "now", "photo", "image", "find", "search",
+    "show", "taken", "captured", "shot", "picture",
+    "is", "are", "was", "were", "be", "been", "being",
+    "have", "has", "had", "do", "does", "did",
+    "this", "that"
         }
-        
-        tokens = re.split(r'[\s\W]+', query_text.lower())
+
+        tokens = re.split(r"[\s\W]+", query_text.lower())
         base_terms = set(t for t in tokens if len(t) >= 2 and t not in STOP_WORDS)
         expanded = set(base_terms)
 
-        q_lower = query_text.lower()
-        for scene, synonyms in self.SCENE_SYNONYMS.items():
-            if scene in q_lower or scene in base_terms:
-                for syn in synonyms:
-                    if syn not in STOP_WORDS:
-                        expanded.add(syn)
+        for term in list(base_terms):
+            if term in self.dynamic_synonyms:
+                for dyn in self.dynamic_synonyms[term]:
+                    if dyn not in STOP_WORDS:
+                        expanded.add(dyn)
 
         if wordnet:
             for term in base_terms:
@@ -183,10 +193,18 @@ class HybridSearcher:
         return expanded
 
     def _score_caption_keywords(self, expanded_terms: set, payload: dict) -> float:
-        if not expanded_terms: return 0.0
+        """Score keyword overlap between expanded query terms and stored keywords.
+
+        Checks both `caption_keywords` (keywords + merged scene tags) and
+        the raw `scene_tags` field for matches, since dynamic scene tags
+        may contain additional unique descriptive terms.
+        """
+        if not expanded_terms:
+            return 0.0
         kw = payload.get("caption_keywords") or ""
-        kw_words = set(kw.split())
-        matches = len(expanded_terms & kw_words)
+        st = payload.get("scene_tags") or ""
+        all_words = set(kw.split()) | set(st.split())
+        matches = len(expanded_terms & all_words)
         return min(matches / max(min(len(expanded_terms), 3), 1), 1.0)
 
     def parse_relative_dates(self, q: str):
@@ -209,19 +227,36 @@ class HybridSearcher:
             return FieldCondition(key="date_int", match=MatchValue(value=_to_int(d)))
 
         if "last week" in q or "past week" in q:
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(today - timedelta(days=7)), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int",
+                range=Range(gte=_to_int(today - timedelta(days=7)), lte=_to_int(today)),
+            )
 
         if "this week" in q:
             start = today - timedelta(days=today.weekday())
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today))
+            )
 
         m = re.search(r"last\s+(\d+)\s*days?", q)
         if m:
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(today - timedelta(days=int(m.group(1)))), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int",
+                range=Range(
+                    gte=_to_int(today - timedelta(days=int(m.group(1)))),
+                    lte=_to_int(today),
+                ),
+            )
 
         m = re.search(r"last\s+(\d+)\s*weeks?", q)
         if m:
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(today - timedelta(weeks=int(m.group(1)))), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int",
+                range=Range(
+                    gte=_to_int(today - timedelta(weeks=int(m.group(1)))),
+                    lte=_to_int(today),
+                ),
+            )
 
         m = re.search(r"last\s+(\d+)\s*months?", q)
         if m:
@@ -232,11 +267,15 @@ class HybridSearcher:
                 mo += 12
                 y -= 1
             start = date(y, mo, 1)
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today))
+            )
 
         if "this month" in q:
             start = date(today.year, today.month, 1)
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today))
+            )
 
         if "last month" in q:
             y = today.year
@@ -246,19 +285,30 @@ class HybridSearcher:
                 y -= 1
             start = date(y, mo, 1)
             end = date(today.year, today.month, 1) - timedelta(days=1)
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(start), lte=_to_int(end)))
+            return FieldCondition(
+                key="date_int", range=Range(gte=_to_int(start), lte=_to_int(end))
+            )
 
         if "this year" in q:
             start = date(today.year, 1, 1)
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int", range=Range(gte=_to_int(start), lte=_to_int(today))
+            )
 
         if "last year" in q:
             start = date(today.year - 1, 1, 1)
             end = date(today.year - 1, 12, 31)
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(start), lte=_to_int(end)))
+            return FieldCondition(
+                key="date_int", range=Range(gte=_to_int(start), lte=_to_int(end))
+            )
 
         if re.search(r"\brecent\b|\blatest\b", q):
-            return FieldCondition(key="date_int", range=Range(gte=_to_int(today - timedelta(days=30)), lte=_to_int(today)))
+            return FieldCondition(
+                key="date_int",
+                range=Range(
+                    gte=_to_int(today - timedelta(days=30)), lte=_to_int(today)
+                ),
+            )
 
         month_names = list(self.MONTH_MAP.keys())
         m = re.search(r"between\s+(\w+)\s+(?:and|to|-)\s+(\w+)", q)
@@ -268,7 +318,9 @@ class HybridSearcher:
             m1 = self.MONTH_MAP.get(m.group(1).lower())
             m2 = self.MONTH_MAP.get(m.group(2).lower())
             if m1 and m2:
-                return FieldCondition(key="month", range=Range(gte=min(m1, m2), lte=max(m1, m2)))
+                return FieldCondition(
+                    key="month", range=Range(gte=min(m1, m2), lte=max(m1, m2))
+                )
 
         return None
 
@@ -276,39 +328,58 @@ class HybridSearcher:
         hard_conditions = []
         soft_hints = {}
         q = query_text.lower()
-        
-        explicit_signals = ["only", "taken with", "shot with", "using a", "with my", "using"]
+
+        explicit_signals = [
+            "only",
+            "taken with",
+            "shot with",
+            "using a",
+            "with my",
+            "using",
+        ]
         is_explicit = any(s in q for s in explicit_signals)
 
         for pattern, cam in self.compiled_cameras:
             if pattern.search(q):
                 if is_explicit:
-                    hard_conditions.append(FieldCondition(key="camera", match=MatchText(text=cam)))
+                    hard_conditions.append(
+                        FieldCondition(key="camera", match=MatchText(text=cam))
+                    )
                 else:
                     soft_hints["camera"] = cam
                 break
 
         for pattern, fmt in self._compiled_formats:
             if pattern.search(q):
-                hard_conditions.append(FieldCondition(key="format", match=MatchValue(value=fmt.upper())))
+                hard_conditions.append(
+                    FieldCondition(key="format", match=MatchValue(value=fmt.upper()))
+                )
                 break
 
         for pattern, year in self._compiled_years:
             if pattern.search(q):
-                hard_conditions.append(FieldCondition(key="year", match=MatchValue(value=int(year))))
+                hard_conditions.append(
+                    FieldCondition(key="year", match=MatchValue(value=int(year)))
+                )
                 break
 
         for pattern, lens in self._compiled_lenses:
             if pattern.search(q):
                 if is_explicit:
-                    hard_conditions.append(FieldCondition(key="lens", match=MatchText(text=lens)))
+                    hard_conditions.append(
+                        FieldCondition(key="lens", match=MatchText(text=lens))
+                    )
                 else:
                     soft_hints["lens"] = lens
                 break
 
         for keyword, orient_val in self.NATURAL_LANGUAGE_MAPS["orientation"].items():
             if re.search(r"\b" + re.escape(keyword) + r"\b", q):
-                hard_conditions.append(FieldCondition(key="orientation", match=MatchValue(value=orient_val)))
+                hard_conditions.append(
+                    FieldCondition(
+                        key="orientation", match=MatchValue(value=orient_val)
+                    )
+                )
                 break
 
         date_filter = self.parse_relative_dates(q)
@@ -318,21 +389,31 @@ class HybridSearcher:
         if not date_filter:
             for month_name, month_num in self.MONTH_MAP.items():
                 if re.search(r"\b" + re.escape(month_name) + r"\b", q):
-                    hard_conditions.append(FieldCondition(key="month", match=MatchValue(value=month_num)))
+                    hard_conditions.append(
+                        FieldCondition(key="month", match=MatchValue(value=month_num))
+                    )
                     break
 
         season_filter = None
-        month_matched = date_filter or any(re.search(r"\b" + re.escape(m) + r"\b", q) for m in self.MONTH_MAP)
+        month_matched = date_filter or any(
+            re.search(r"\b" + re.escape(m) + r"\b", q) for m in self.MONTH_MAP
+        )
         if not month_matched:
             for season_name, (start_m, end_m) in self.SEASON_MAP.items():
                 if re.search(r"\b" + re.escape(season_name) + r"\b", q):
                     if start_m <= end_m:
-                        hard_conditions.append(FieldCondition(key="month", range=Range(gte=start_m, lte=end_m)))
+                        hard_conditions.append(
+                            FieldCondition(
+                                key="month", range=Range(gte=start_m, lte=end_m)
+                            )
+                        )
                     else:
-                        season_filter = Filter(should=[
-                            FieldCondition(key="month", match=MatchValue(value=m))
-                            for m in [start_m, 1, end_m]
-                        ])
+                        season_filter = Filter(
+                            should=[
+                                FieldCondition(key="month", match=MatchValue(value=m))
+                                for m in [start_m, 1, end_m]
+                            ]
+                        )
                     break
 
         if hard_conditions and season_filter:
@@ -360,11 +441,13 @@ class HybridSearcher:
         baseline = distances[:baseline_n]
         base_mean = sum(baseline) / len(baseline)
         base_var = sum((d - base_mean) ** 2 for d in baseline) / len(baseline)
-        base_std = max(base_var ** 0.5, 0.01)  # floor to avoid zero-std edge case
+        base_std = max(base_var**0.5, 0.01)  # floor to avoid zero-std edge case
 
         # 2. Statistical cutoff: results beyond baseline_mean + 2*baseline_std are irrelevant
         stat_threshold = base_mean + 2.0 * base_std
-        stat_cut = next((i for i, d in enumerate(distances) if d > stat_threshold), len(results))
+        stat_cut = next(
+            (i for i, d in enumerate(distances) if d > stat_threshold), len(results)
+        )
 
         # 3. Gap detection: find largest relative jump (gap / base_std)
         #    Only consider gaps after at least 3 results
@@ -373,7 +456,9 @@ class HybridSearcher:
         for i in range(3, len(results)):
             gap = distances[i] - distances[i - 1]
             gap_ratio = gap / base_std
-            if gap_ratio > max_gap_ratio and gap_ratio > 1.5:  # gap > 1.5 std deviations
+            if (
+                gap_ratio > max_gap_ratio and gap_ratio > 1.5
+            ):  # gap > 1.5 std deviations
                 max_gap_ratio = gap_ratio
                 gap_cut = i
 
@@ -389,7 +474,9 @@ class HybridSearcher:
         hard_filter, soft_hints = self.parse_query(query_text)
 
         if collection_id:
-            coll_condition = FieldCondition(key="collection_id", match=MatchValue(value=collection_id))
+            coll_condition = FieldCondition(
+                key="collection_id", match=MatchValue(value=collection_id)
+            )
             if hard_filter and hard_filter.must:
                 hard_filter = Filter(must=list(hard_filter.must) + [coll_condition])
             else:
@@ -427,7 +514,11 @@ class HybridSearcher:
 
             soft_bonus = 0.0
             if soft_hints:
-                c = h.payload.get("camera", "").lower() if h.payload.get("camera") else ""
+                c = (
+                    h.payload.get("camera", "").lower()
+                    if h.payload.get("camera")
+                    else ""
+                )
                 l = h.payload.get("lens", "").lower() if h.payload.get("lens") else ""
                 if "camera" in soft_hints and soft_hints["camera"] in c:
                     soft_bonus += 0.05

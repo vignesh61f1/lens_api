@@ -1,4 +1,3 @@
-import threading
 from src.ingestor import run_ingestion
 from src.models import AIModels
 from src.database import VectorDB
@@ -10,7 +9,6 @@ progress: dict = {}
 def get_progress(collection_id: str) -> dict:
     if collection_id in progress:
         return progress[collection_id]
-    # Fallback to DB if server was restarted mid-ingestion
     return get_progress_from_db(collection_id)
 
 

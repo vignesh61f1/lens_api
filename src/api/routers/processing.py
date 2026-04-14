@@ -56,7 +56,6 @@ def api_process_collection(
     if prog["status"] == "running":
         return {"status": "already_running"}
 
-    # Incremental: skip filenames already in Qdrant for this collection
     skip_filenames = None
     if not force:
         try:
@@ -103,9 +102,6 @@ def api_process_collection(
 @router.get("/collections/{cid}/status")
 def api_collection_status(cid: str):
     return get_progress(cid)
-
-
-
 
 class DuplicateAction(BaseModel):
     keep_id: str
